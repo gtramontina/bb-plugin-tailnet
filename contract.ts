@@ -16,9 +16,9 @@ export const hostContract = defineRpcContract({
     input: z.object({ args: z.array(z.string()) }).strict(),
     output: runResultSchema.nullable(),
   },
-  /** Which loopback addresses answer on a port. */
+  /** Whether something answers on the port at 127.0.0.1 or ::1. */
   listening: {
     input: z.object({ port: portSchema }).strict(),
-    output: z.object({ ipv4: z.boolean(), ipv6: z.boolean() }).strict(),
+    output: z.boolean(),
   },
 });

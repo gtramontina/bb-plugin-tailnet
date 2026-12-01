@@ -41,32 +41,52 @@ const serveSchema = z.object({
 
 /** Checks that Tailscale can share on this machine and returns its DNS name. */
 export async function dnsName(machine: Machine): Promise<string> {
+  const { dnsName, problem } = await readiness(machine);
+  if (problem !== null || dnsName === null) {
+    throw failure(problem ?? `Tailscale has no DNS name on ${machine.name}.`);
+  }
+  return dnsName;
+}
+
+/**
+ * The machine's DNS name in the tailnet of the Tailscale account signed in
+ * (null when Tailscale can't say), and what keeps it from sharing (null when nothing does).
+ */
+export async function readiness(machine: Machine): Promise<{ dnsName: string | null; problem: string | null }> {
   const { name } = machine;
   const result = await run(machine, ["status", "--json", "--peers=false"]);
   if (result.exitCode !== 0 && result.stdout.trim() === "") {
-    throw problem(`Tailscale isn't running on ${name} (${firstLine(result.stderr)}). Start it, then try again.`);
+    return {
+      dnsName: null,
+      problem: `Tailscale isn't running on ${name} (${firstLine(result.stderr)}). Start it, then try again.`,
+    };
   }
   const status = statusSchema.parse(JSON.parse(result.stdout));
+  const dns = status.Self?.DNSName.replace(/\.$/, "") || null;
+  return { dnsName: dns, problem: problemWith(status, name, dns) };
+}
+
+function problemWith(status: z.infer<typeof statusSchema>, name: string, dns: string | null): string | null {
   const version = status.Version.split("-")[0] ?? "";
   const [major = 0, minor = 0] = version.split(".").map(Number);
-  if (major < 1 || (major === 1 && minor < 52)) {
-    throw problem(`${name} has Tailscale ${version}; Tailnet needs 1.52 or newer. Update Tailscale on ${name}, then try again.`);
+  // 1.70 is the first to keep a `localhost` target as is, so its proxy reaches 127.0.0.1 or ::1.
+  if (major < 1 || (major === 1 && minor < 70)) {
+    return `${name} has Tailscale ${version}; Tailnet needs 1.70 or newer. Update Tailscale on ${name}, then try again.`;
   }
   if (status.BackendState === "NeedsLogin") {
-    throw problem(`Tailscale is signed out on ${name}. Sign in, then try again.`);
+    return `Tailscale is signed out on ${name}. Sign in, then try again.`;
   }
   if (status.BackendState !== "Running") {
-    throw problem(`Tailscale isn't running on ${name} (${status.BackendState}). Start it, then try again.`);
+    return `Tailscale isn't running on ${name} (${status.BackendState}). Start it, then try again.`;
   }
-  const dns = status.Self?.DNSName.replace(/\.$/, "") ?? "";
-  if (!status.CurrentTailnet?.MagicDNSEnabled || dns === "") {
-    throw problem(`MagicDNS is off in your tailnet. Turn on MagicDNS at ${ADMIN_DNS}, then try again.`);
+  if (!status.CurrentTailnet?.MagicDNSEnabled || dns === null) {
+    return `MagicDNS is off in your tailnet. Turn on MagicDNS at ${ADMIN_DNS}, then try again.`;
   }
   // CapMap.https is present with a null value when HTTPS is on.
   if (!("https" in (status.Self?.CapMap ?? {})) || !status.CertDomains?.length) {
-    throw problem(`HTTPS certificates are off in your tailnet. Turn on HTTPS certificates at ${ADMIN_DNS}, then try again.`);
+    return `HTTPS certificates are off in your tailnet. Turn on HTTPS certificates at ${ADMIN_DNS}, then try again.`;
   }
-  return dns;
+  return null;
 }
 
 /** What Tailscale Serve sends each port to: a proxy URL, or a description. */
@@ -98,7 +118,7 @@ export async function serve(machine: Machine, port: number, target: string): Pro
   );
   const now = (await serveTargets(machine)).get(port);
   if (off ? now !== undefined : now !== target) {
-    throw problem(
+    throw failure(
       `Tailscale didn't ${off ? "stop sharing" : "share"} port ${port} on ${machine.name}: \`tailscale serve status\` doesn't show the change. Try again.`,
     );
   }
@@ -113,21 +133,18 @@ async function check(machine: Machine, args: string[]): Promise<RunResult> {
   if (result.exitCode === 0) return result;
   const { name } = machine;
   if (/access denied/i.test(result.stderr)) {
-    throw problem(`Tailscale on ${name} doesn't let bb change Serve. Run \`sudo tailscale set --operator=$USER\` once on ${name}, then try again.`);
-  }
-  if (/only localhost or 127\.0\.0\.1 proxies/i.test(result.stderr)) {
-    throw problem(`Tailscale on ${name} can't share a server that listens only on ::1. Update Tailscale to 1.92 or newer, or have the server listen on 127.0.0.1, then try again.`);
+    throw failure(`Tailscale on ${name} doesn't let bb change Serve. Run \`sudo tailscale set --operator=$USER\` once on ${name}, then try again.`);
   }
   if (/already in use|server mode/i.test(result.stderr)) {
-    throw problem(`Another Windows user controls Tailscale on ${name}, so only they can change it. Run bb as that user, then try again.`);
+    throw failure(`Another Windows user controls Tailscale on ${name}, so only they can change it. Run bb as that user, then try again.`);
   }
-  throw problem(`tailscale ${args.join(" ")} failed on ${name}: ${firstLine(result.stderr) || firstLine(result.stdout)}`);
+  throw failure(`tailscale ${args.join(" ")} failed on ${name}: ${firstLine(result.stderr) || firstLine(result.stdout)}`);
 }
 
 async function run(machine: Machine, args: string[]): Promise<RunResult> {
   const result = await machine.tailscale(args);
   if (result === null) {
-    throw problem(`Tailscale isn't installed on ${machine.name}. Install it from https://tailscale.com/download, then try again.`);
+    throw failure(`Tailscale isn't installed on ${machine.name}. Install it from https://tailscale.com/download, then try again.`);
   }
   return result;
 }
@@ -136,6 +153,6 @@ function firstLine(text: string): string {
   return text.split("\n").find((line) => line.trim() !== "")?.trim() ?? "";
 }
 
-function problem(message: string): PluginCliError {
+function failure(message: string): PluginCliError {
   return new PluginCliError(message, { code: "tailscale" });
 }

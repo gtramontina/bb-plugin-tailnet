@@ -71,24 +71,15 @@ describe("host entry", () => {
     ).rejects.toThrow("tailscale serve status --json didn't finish within 0.1s");
   });
 
-  it("tells which loopback address answers on a port", async () => {
+  it("tells whether 127.0.0.1 or ::1 answers on a port", async () => {
     const ipv4 = await listen("127.0.0.1");
     const ipv6 = await listen("::1");
     const closed = await listen("127.0.0.1");
     await new Promise((done) => servers.pop()?.close(done));
     const harness = host({});
 
-    expect(await harness.experimental_call("listening", { port: ipv4 })).toEqual({
-      ipv4: true,
-      ipv6: false,
-    });
-    expect(await harness.experimental_call("listening", { port: ipv6 })).toEqual({
-      ipv4: false,
-      ipv6: true,
-    });
-    expect(await harness.experimental_call("listening", { port: closed })).toEqual({
-      ipv4: false,
-      ipv6: false,
-    });
+    expect(await harness.experimental_call("listening", { port: ipv4 })).toBe(true);
+    expect(await harness.experimental_call("listening", { port: ipv6 })).toBe(true);
+    expect(await harness.experimental_call("listening", { port: closed })).toBe(false);
   });
 });

@@ -20,6 +20,6 @@ HTTPS and reachable only from your tailnet: never public, never plain HTTP. It
 only touches the mappings it created, and refuses a port Tailscale Serve
 already uses for something else, such as bb's own address.
 
-Tailnet needs Tailscale 1.52 or newer with MagicDNS and HTTPS certificates
+Tailnet needs Tailscale 1.70 or newer with MagicDNS and HTTPS certificates
 turned on. To reach bb itself over Tailscale, use bb's official Tailscale
 plugin. Run `bb tailnet unexpose --all` before you uninstall Tailnet.

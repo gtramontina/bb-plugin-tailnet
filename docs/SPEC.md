@@ -25,13 +25,16 @@ with the user's agreement.
 ## 1. What a share is
 
 - **HTTPS, tailnet only, same port.** `tailscale serve --bg --yes
-  --https=<port> http://127.0.0.1:<port>`. If nothing answers on `127.0.0.1`
-  but something answers on `::1`, target `http://[::1]:<port>` (a bare port
-  target always proxies to `127.0.0.1`).
+  --https=<port> http://localhost:<port>`. Since 1.70 Tailscale keeps a
+  `localhost` target as given, and its proxy dials it with Go's resolver, so it
+  reaches a server on `127.0.0.1` or `::1` (a bare port target always proxies
+  to `127.0.0.1`).
 - **Never public, never plain HTTP.** No Funnel, no `--http`, no port
   remapping.
 - **Only touches what it created.** The plugin keeps a record per share
-  (machine, port, target, thread or none, created at). It refuses a port that
+  (machine, the machine's Tailscale DNS name, port, target, thread or none,
+  created at). Serve config belongs to the Tailscale account signed in, so the
+  DNS name tells which account a share was made under. It refuses a port that
   Tailscale Serve already maps to something else (bb's own address, a mapping
   made by hand, another tool) and says what uses it. `unexpose` only removes
   mappings the plugin created and that still match its record.
@@ -75,7 +78,9 @@ One top-level command, `bb tailnet`, used by agents and people:
 - **Startup reconcile.** Plugin events are not replayed, so on start the plugin
   removes shares whose thread was archived or deleted meanwhile, drops records
   whose mapping disappeared, and drops records for removed machines
-  (`experimental_host.deleted`).
+  (`experimental_host.deleted`). It only reconciles records whose DNS name
+  matches the machine's current one; records made under another Tailscale
+  account wait until that account is active again.
 - **Shares survive restarts.** `bb.onDispose` fires the same way for reload,
   disable, removal and shutdown, so the plugin never cleans up there. The README
   tells people to run `bb tailnet unexpose --all` before uninstalling.
@@ -115,7 +120,8 @@ One section on the plugin's Settings page (`app.slots.settingsSection`):
 
 - **macOS and Linux** are supported. **Windows** is included but untested: the
   README says so and links a "Windows: needs confirmation" GitHub issue.
-- **Minimum Tailscale:** 1.52.
+- **Minimum Tailscale:** 1.70, the first that keeps a `localhost` target as
+  given (1.52 to 1.68 rewrite it to `127.0.0.1`).
 - **Find the CLI by absolute path** (plugin workers don't get the launcher's
   PATH). `BB_TAILSCALE_CLI` overrides, as in the official plugin.
   - macOS: `/Applications/Tailscale.app/Contents/MacOS/Tailscale` (the App
@@ -132,9 +138,10 @@ One section on the plugin's Settings page (`app.slots.settingsSection`):
     root, use 'sudo tailscale set --operator=$USER' once."
   - Windows: no admin needed, but only the user who controls Tailscale can
     change it ("already in use", "running in server mode").
-- **Known local quirk:** on the user's Mac (devbox), the machine can't open its
-  own Tailscale addresses (the connection resets; the suspect is a VPN).
-  Check shares from another device.
+- **macOS firewall:** with the firewall in "Block all incoming connections"
+  mode, a Mac can't open its own shares: connections from a Mac to its own LAN
+  or Tailscale address count as incoming, so the firewall kills them (loopback
+  is exempt). On the user's Mac (devbox), verify shares from the user's phone.
 
 ## 7. Out of scope
 
@@ -167,7 +174,9 @@ the skill, the Connect notice.
 **Milestone 2: Settings section and release prep.** The Settings section; README
 (what and why, requirements, Windows caveat, "use bb's official Tailscale
 plugin to reach bb", "disable connect if you don't use getbb.app", "run
-`unexpose --all` before uninstalling"); GitHub Actions CI (type check and tests
+`unexpose --all` before uninstalling", "a Mac whose firewall blocks all
+incoming connections can't open its own shares; open them from another
+device"); GitHub Actions CI (type check and tests
 on Linux); the Windows issue.
 
 **After each milestone:** `/simplify`, then `/code-review` (spec = this file),

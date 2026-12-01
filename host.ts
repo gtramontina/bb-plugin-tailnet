@@ -19,11 +19,8 @@ export function tailscaleHost({ env = process.env, timeoutMs = 15_000 } = {}) {
         return file === null ? null : run(file, args, timeoutMs);
       },
       async listening({ port }) {
-        const [ipv4, ipv6] = await Promise.all([
-          answers("127.0.0.1", port),
-          answers("::1", port),
-        ]);
-        return { ipv4, ipv6 };
+        const answered = await Promise.all([answers("127.0.0.1", port), answers("::1", port)]);
+        return answered.includes(true);
       },
     },
   });

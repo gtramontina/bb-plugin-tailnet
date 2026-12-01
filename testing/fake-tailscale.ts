@@ -14,6 +14,8 @@ const fixture = (name: string) =>
 export const DNS_NAME = "devbox.tail1234.ts.net";
 
 export class FakeTailscale {
+  /** The machine's name in the tailnet of the Tailscale account signed in. */
+  dnsName = DNS_NAME;
   installed = true;
   daemonDown = false;
   backendState = "Running";
@@ -34,13 +36,13 @@ export class FakeTailscale {
     ]),
   );
   readonly tcpForwards = new Map<number, string>();
-  readonly ipv4 = new Set<number>();
-  readonly ipv6 = new Set<number>();
+  /** Ports something listens on. */
+  readonly listening = new Set<number>();
   /** Every `tailscale serve` call that changes the config. */
   readonly writes: string[][] = [];
 
-  listening({ port }: { port: number }) {
-    return { ipv4: this.ipv4.has(port), ipv6: this.ipv6.has(port) };
+  answers({ port }: { port: number }): boolean {
+    return this.listening.has(port);
   }
 
   tailscale({ args }: { args: string[] }): RunResult | null {
@@ -65,7 +67,7 @@ export class FakeTailscale {
     if (!args.includes("--bg")) return fail("this fake only runs --bg");
     this.web.set(port, target);
     if (this.timeoutAfterWrite) throw new Error(`tailscale ${command} didn't finish within 15s`);
-    return ok(`Available within your tailnet:\n\nhttps://${DNS_NAME}:${port}/\n`);
+    return ok(`Available within your tailnet:\n\nhttps://${this.dnsName}:${port}/\n`);
   }
 
   private status() {
@@ -73,6 +75,8 @@ export class FakeTailscale {
     status.Version = this.version;
     status.BackendState = this.backendState;
     status.CurrentTailnet.MagicDNSEnabled = this.magicDns;
+    status.Self.DNSName = `${this.dnsName}.`;
+    status.CertDomains = [this.dnsName];
     if (!this.https) {
       delete status.Self.CapMap.https;
       status.CertDomains = null;
@@ -91,7 +95,7 @@ export class FakeTailscale {
     for (const [port, target] of this.tcpForwards) tcp[port] = { TCPForward: target };
     for (const [port, proxy] of this.web) {
       tcp[port] = { HTTPS: true };
-      web[`${DNS_NAME}:${port}`] = { Handlers: { "/": { Proxy: proxy } } };
+      web[`${this.dnsName}:${port}`] = { Handlers: { "/": { Proxy: proxy } } };
     }
     return { TCP: tcp, Web: web };
   }

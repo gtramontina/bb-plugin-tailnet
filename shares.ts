@@ -3,10 +3,12 @@
 import { PluginCliError, experimental_BbHttpError, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { hostContract, portSchema } from "./contract.js";
-import { dnsName, serve, serveTargets, serveUrl, type Machine } from "./tailscale.js";
+import { dnsName, readiness, serve, serveTargets, serveUrl, type Machine } from "./tailscale.js";
 
 const shareSchema = z.object({
   hostId: z.string(),
+  /** The machine's name in the tailnet the share was made in; Serve config is per Tailscale account. */
+  dnsName: z.string(),
   port: portSchema,
   target: z.string(),
   threadId: z.string().nullable(),
@@ -16,6 +18,8 @@ const shareSchema = z.object({
 export type Share = z.infer<typeof shareSchema>;
 
 type Host = { id: string; name: string; status: string };
+
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 export function createShares(bb: BbPluginApi) {
   const client = bb.hosts.experimental_client({ contract: hostContract });
@@ -64,9 +68,20 @@ export function createShares(bb: BbPluginApi) {
   /** Who made the mapping Serve has from a port to this target: Tailnet (per its record), bb itself, or someone else. */
   async function ownerOf(hostId: string, target: string, share: Share | undefined) {
     if (share?.target === target) return "tailnet";
+    const url = URL.parse(target);
     const bbItself =
-      target === new URL(bb.server.loopbackBaseUrl).origin && hostId === (await serverHostId());
+      url !== null &&
+      LOOPBACK.has(url.hostname) &&
+      url.port === new URL(bb.server.loopbackBaseUrl).port &&
+      hostId === (await serverHostId());
     return bbItself ? "bb" : "outside";
+  }
+
+  function otherAccount(m: Machine, share: Share): PluginCliError {
+    return new PluginCliError(
+      `Tailnet shared port ${share.port} on ${m.name} under another Tailscale account (${share.dnsName}). Switch ${m.name} back to that account to change it.`,
+      { code: "other_account" },
+    );
   }
 
   async function threadGone(threadId: string): Promise<boolean> {
@@ -97,6 +112,7 @@ export function createShares(bb: BbPluginApi) {
         hint: "Run `bb tailnet shares` to see what is shared.",
       });
     }
+    if (share.dnsName !== (await dnsName(m))) throw otherAccount(m, share);
     // Only remove the mapping while it is still the one Tailnet made.
     if ((await serveTargets(m)).get(port) === share.target) await serve(m, port, "off");
     await kv.delete(key(hostId, port));
@@ -115,15 +131,16 @@ export function createShares(bb: BbPluginApi) {
     expose: (hostId: string, port: number, threadId: string | null) =>
       serial(async () => {
         const m = machine(await bb.sdk.hosts.get({ hostId }));
-        const url = serveUrl(await dnsName(m), port);
-        const [targets, share, { ipv4, ipv6 }] = await Promise.all([
+        const dns = await dnsName(m);
+        const [targets, share, listening] = await Promise.all([
           serveTargets(m),
           record(hostId, port),
           client.call("listening", { port }, { hostId }),
         ]);
+        if (share !== null && share.dnsName !== dns) throw otherAccount(m, share);
         const current = targets.get(port);
-        // The existing mapping, or the one to create.
-        const target = current ?? (!ipv4 && ipv6 ? `http://[::1]:${port}` : `http://127.0.0.1:${port}`);
+        // The existing mapping, or the one to create: `localhost` reaches a server on 127.0.0.1 or ::1.
+        const target = current ?? `http://localhost:${port}`;
         const owner = await ownerOf(hostId, target, share ?? undefined);
         if (owner === "bb") {
           throw new PluginCliError(`bb uses port ${port} on ${m.name} for its own address. Pick another port.`, {
@@ -134,6 +151,7 @@ export function createShares(bb: BbPluginApi) {
           // Record first: if Tailscale applies the mapping but the call still fails, Tailnet still owns it.
           await kv.set(key(hostId, port), {
             hostId,
+            dnsName: dns,
             port,
             target,
             threadId,
@@ -154,15 +172,8 @@ export function createShares(bb: BbPluginApi) {
             { code: "port_in_use" },
           );
         }
-        const reachable = target.startsWith("http://[::1]") ? ipv6 : ipv4;
-        const notices = reachable
-          ? []
-          : ipv4 || ipv6
-            ? [
-                `the server on ${port} answers only on ${ipv6 ? "::1" : "127.0.0.1"}, so this link can't reach it; run \`bb tailnet unexpose ${port}\` and share it again`,
-              ]
-            : [`nothing is listening on ${port} yet`];
-        return { url, machine: m.name, port, notices };
+        const notices = listening ? [] : [`nothing is listening on ${port} yet`];
+        return { url: serveUrl(dns, port), machine: m.name, port, notices };
       }),
 
     unexpose: (hostId: string, port: number) => serial(() => unexpose(hostId, port)),
@@ -194,7 +205,7 @@ export function createShares(bb: BbPluginApi) {
             const targets = [...(await serveTargets(m))].sort(([a], [b]) => a - b);
             const rows = await Promise.all(
               targets.map(async ([port, target]) => {
-                const share = shares.find((s) => s.hostId === host.id && s.port === port);
+                const share = shares.find((s) => s.hostId === host.id && s.dnsName === dns && s.port === port);
                 const owner = await ownerOf(host.id, target, share);
                 const threadId = owner === "tailnet" ? (share?.threadId ?? null) : null;
                 return {
@@ -218,8 +229,9 @@ export function createShares(bb: BbPluginApi) {
     /**
      * Brings records in line with the world: drops records for removed machines
      * and for mappings that disappeared, and stops shares whose thread is
-     * archived or deleted. Offline machines wait until they're back. Never
-     * rejects: what it can't do now, it logs and leaves for next time.
+     * archived or deleted. Offline machines, and shares made under another
+     * Tailscale account, wait until they're back. Never rejects: what it
+     * can't do now, it logs and leaves for next time.
      */
     reconcile: (only: (share: Share) => boolean = () => true) =>
       serial(async () => {
@@ -234,16 +246,16 @@ export function createShares(bb: BbPluginApi) {
               for (const share of mine) await kv.delete(key(hostId, share.port));
             } else if (host.status === "connected") {
               const m = machine(host);
-              const targets = await serveTargets(m);
-              // A missing mapping only means it's gone while Tailscale is up and signed in.
-              const ready = await dnsName(m).then(() => true, () => false);
+              const [{ dnsName: dns, problem }, targets] = await Promise.all([readiness(m), serveTargets(m)]);
               for (const share of mine) {
+                if (share.dnsName !== dns) continue;
                 if (targets.get(share.port) === share.target) {
                   if (share.threadId !== null && (await threadGone(share.threadId))) {
                     await serve(m, share.port, "off");
                     await kv.delete(key(hostId, share.port));
                   }
-                } else if (ready) {
+                } else if (problem === null) {
+                  // A missing mapping only means it's gone while Tailscale is up and signed in.
                   await kv.delete(key(hostId, share.port));
                 }
               }

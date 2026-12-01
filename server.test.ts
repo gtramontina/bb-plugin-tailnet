@@ -77,7 +77,7 @@ async function load({ connect = false }: { connect?: boolean } = {}) {
       const machine = machines[hostId]!;
       return method === "tailscale"
         ? machine.tailscale(input as { args: string[] })
-        : machine.listening(input as { port: number });
+        : machine.answers(input as { port: number });
     },
   });
   loaded.push(fake);
@@ -105,13 +105,13 @@ describe("bb tailnet expose", () => {
   it("shares a port on the calling thread's machine and prints its URL", async () => {
     const bb = await load();
     bb.thread("thr_1");
-    bb.laptop.ipv4.add(3000);
+    bb.laptop.listening.add(3000);
 
     const result = await bb.cli(["expose", "3000"], { threadId: "thr_1" });
 
     expect(result).toEqual({ exitCode: 0, stdout: `${URL_3000}\n`, stderr: "" });
     expect(bb.laptop.writes).toEqual([
-      ["serve", "--bg", "--yes", "--https=3000", "http://127.0.0.1:3000"],
+      ["serve", "--bg", "--yes", "--https=3000", "http://localhost:3000"],
     ]);
     expect(bb.server.writes).toEqual([]);
   });
@@ -129,7 +129,7 @@ describe("bb tailnet expose", () => {
 
   it("prints JSON with --json", async () => {
     const bb = await load();
-    bb.server.ipv4.add(3000);
+    bb.server.listening.add(3000);
 
     const { exitCode, body } = await bb.json(["expose", "3000"]);
 
@@ -143,16 +143,7 @@ describe("bb tailnet expose", () => {
     const result = await bb.cli(["expose", "3000"]);
 
     expect(result.stdout).toBe(`${URL_3000}\nnote: nothing is listening on 3000 yet\n`);
-    expect(bb.server.web.get(3000)).toBe("http://127.0.0.1:3000");
-  });
-
-  it("targets ::1 when only it answers", async () => {
-    const bb = await load();
-    bb.server.ipv6.add(3000);
-
-    await bb.cli(["expose", "3000"]);
-
-    expect(bb.server.web.get(3000)).toBe("http://[::1]:3000");
+    expect(bb.server.web.get(3000)).toBe("http://localhost:3000");
   });
 
   it("returns the existing URL when the port is already shared", async () => {
@@ -177,18 +168,6 @@ describe("bb tailnet expose", () => {
       expect(result.stderr).toContain("bb uses port 38886 on devbox for its own address");
     }
     expect(bb.server.writes).toEqual([]);
-  });
-
-  it("warns when the server answers somewhere the share doesn't point", async () => {
-    const bb = await load();
-    await bb.cli(["expose", "3000"]);
-    bb.server.ipv6.add(3000);
-
-    const { body } = await bb.json(["expose", "3000"]);
-
-    expect(body.notices).toEqual([
-      "the server on 3000 answers only on ::1, so this link can't reach it; run `bb tailnet unexpose 3000` and share it again",
-    ]);
   });
 
   it("refuses a port Tailscale Serve maps to something else", async () => {
@@ -222,7 +201,7 @@ describe("bb tailnet expose", () => {
     ["isn't running", (t: FakeTailscale) => (t.daemonDown = true), "Tailscale isn't running on devbox (failed to connect to local tailscaled; it doesn't appear to be running). Start it"],
     ["is stopped", (t: FakeTailscale) => (t.backendState = "Stopped"), "Tailscale isn't running on devbox (Stopped). Start it"],
     ["is signed out", (t: FakeTailscale) => (t.backendState = "NeedsLogin"), "Tailscale is signed out on devbox. Sign in"],
-    ["is too old", (t: FakeTailscale) => (t.version = "1.50.1-abc"), "devbox has Tailscale 1.50.1; Tailnet needs 1.52 or newer"],
+    ["is too old", (t: FakeTailscale) => (t.version = "1.68.2-abc"), "devbox has Tailscale 1.68.2; Tailnet needs 1.70 or newer"],
     ["has MagicDNS off", (t: FakeTailscale) => (t.magicDns = false), "Turn on MagicDNS at https://login.tailscale.com/admin/dns"],
     ["has HTTPS off", (t: FakeTailscale) => (t.https = false), "Turn on HTTPS certificates at https://login.tailscale.com/admin/dns"],
   ])("says how to fix Tailscale when it %s", async (_, breakIt, message) => {
@@ -241,11 +220,6 @@ describe("bb tailnet expose", () => {
       "Linux without permission",
       "sending serve config: Access denied: serve config denied",
       "Run `sudo tailscale set --operator=$USER` once on devbox",
-    ],
-    [
-      "Tailscale before 1.92 with a server on ::1 only",
-      "error: only localhost or 127.0.0.1 proxies are currently supported",
-      "Update Tailscale to 1.92 or newer, or have the server listen on 127.0.0.1",
     ],
     [
       "Windows with another user in control",
@@ -280,7 +254,7 @@ describe("bb tailnet expose", () => {
     bb.server.writeError = "sending serve config: Access denied: serve config denied";
     await bb.cli(["expose", "3000"]);
     bb.server.writeError = null;
-    bb.server.web.set(3000, "http://127.0.0.1:3000"); // the user shares it by hand
+    bb.server.web.set(3000, "http://localhost:3000"); // the user shares it by hand
 
     const result = await bb.cli(["unexpose", "3000"]);
 
@@ -315,7 +289,7 @@ describe("bb tailnet expose", () => {
 
   it("passes on that bb Connect is also enabled", async () => {
     const bb = await load({ connect: true });
-    bb.server.ipv4.add(3000);
+    bb.server.listening.add(3000);
 
     const { body } = await bb.json(["expose", "3000"]);
 
@@ -539,6 +513,32 @@ describe("share lifecycle", () => {
     await archive(bb, "thr_1");
 
     expect(bb.laptop.web.has(3000)).toBe(false);
+  });
+
+  it("leaves another Tailscale account's shares alone until that account is back", async () => {
+    const bb = await load();
+    await bb.cli(["expose", "3000"]);
+    const before = new Map(bb.server.web);
+    bb.server.dnsName = "devbox.other-tailnet.ts.net"; // its Serve config is the other account's
+    bb.server.web.clear();
+
+    const service = bb.harness.behavior.runService("reconcile");
+    service.controller.abort();
+    await service.done;
+    const expose = await bb.cli(["expose", "3000"]);
+    const unexpose = await bb.cli(["unexpose", "3000"]);
+    bb.server.dnsName = DNS_NAME;
+    before.forEach((proxy, port) => bb.server.web.set(port, proxy));
+    const back = await bb.cli(["unexpose", "3000"]);
+
+    for (const result of [expose, unexpose]) {
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain(
+        `Tailnet shared port 3000 on devbox under another Tailscale account (${DNS_NAME})`,
+      );
+    }
+    expect(back.stdout).toBe("Stopped sharing port 3000 on devbox.\n");
+    expect(bb.server.web.has(3000)).toBe(false);
   });
 
   it("keeps records while Tailscale is signed out, even if Serve then lists nothing", async () => {
