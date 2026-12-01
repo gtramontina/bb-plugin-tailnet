@@ -1,9 +1,16 @@
 {
   "name": "bb-plugin-tailnet",
   "version": "0.1.0",
+  "license": "MIT",
   "type": "module",
   "keywords": [
-    "bb-plugin"
+    "bb-plugin",
+    "tailscale",
+    "dev-server",
+    "share-links",
+    "preview",
+    "localhost",
+    "https"
   ],
   "engines": {
     "bb": ">=0.50",
@@ -23,7 +30,13 @@
     "app": "./app.tsx",
     "host": "./host.ts"
   },
-  "bbMarketplace": {},
+  "bbMarketplace": {
+    "category": "cloud-and-remote",
+    "screenshots": [
+      "./screenshots/settings.jpg",
+      "./screenshots/settings-mappings.jpg"
+    ]
+  },
   "dependencies": {
     "@get-bb/plugin-sdk": "0.6.205",
     "@radix-ui/react-slot": "^1.5.0",

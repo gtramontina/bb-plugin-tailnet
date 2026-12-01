@@ -163,7 +163,7 @@ from bb's settings primitives and matching bb's own settings pages:
   extension in System Settings › Network › Firewall › Options, or run `sudo
   /usr/libexec/ApplicationFirewall/socketfilterfw --unblockapp
   /Library/SystemExtensions/<uuid>/io.tailscale.ipn.macsys.network-extension.systemextension`.
-  The user's Mac (devbox) now allows it, so shares can be checked from it.
+  The user's Mac now allows it, so shares can be checked from it.
 
 ## 7. Out of scope
 
@@ -204,7 +204,7 @@ on Linux); the Windows issue.
 **After each milestone:** `/simplify`, then `/code-review` (spec = this file),
 then `/ponytail-review`. Fix what they find, then report to the user.
 
-**Manual check before going public**, on devbox with the user's phone:
+**Manual check before going public**, on the user's Mac with their phone:
 
 1. An agent starts a dev server in a thread and shares it; it opens on the
    phone.
