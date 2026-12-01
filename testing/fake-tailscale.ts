@@ -1,0 +1,106 @@
+// A fake machine for tests: the tailscale CLI with an in-memory Serve config,
+// plus the ports something listens on. It answers the host entry's calls.
+//
+// Adapted from bb's official Tailscale plugin
+// (plugins/tailscale/src/testing/fake-tailscale.ts), MIT License,
+// Copyright (c) 2026 Michael Yong. Its JSON comes from real, anonymised
+// `tailscale status --json` and `tailscale serve status --json` output.
+import { readFileSync } from "node:fs";
+import type { RunResult } from "../contract.js";
+
+const fixture = (name: string) =>
+  JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
+
+export const DNS_NAME = "devbox.tail1234.ts.net";
+
+export class FakeTailscale {
+  installed = true;
+  daemonDown = false;
+  backendState = "Running";
+  version = "1.104.7-tfb3b9b296-g0651cc45e";
+  magicDns = true;
+  https = true;
+  /** What `tailscale serve` prints when it refuses to write, e.g. on Linux without permission. */
+  writeError: string | null = null;
+  /** `tailscale serve` exits 0 without writing the config. */
+  dropWrites = false;
+  /** HTTPS port → proxy target; starts with bb's own address, as in the fixture. */
+  readonly web = new Map<number, string>(
+    Object.entries(fixture("serve-status.json").Web).map(([host, web]) => [
+      Number(host.split(":")[1]),
+      (web as { Handlers: { "/": { Proxy: string } } }).Handlers["/"].Proxy,
+    ]),
+  );
+  readonly tcpForwards = new Map<number, string>();
+  readonly ipv4 = new Set<number>();
+  readonly ipv6 = new Set<number>();
+  readonly calls: string[][] = [];
+
+  get writes(): string[][] {
+    return this.calls.filter((args) => args[0] === "serve" && args[1] !== "status");
+  }
+
+  listening({ port }: { port: number }) {
+    return { ipv4: this.ipv4.has(port), ipv6: this.ipv6.has(port) };
+  }
+
+  tailscale({ args }: { args: string[] }): RunResult | null {
+    if (!this.installed) return null;
+    this.calls.push(args);
+    if (this.daemonDown) {
+      return fail("failed to connect to local tailscaled; it doesn't appear to be running");
+    }
+    const command = args.join(" ");
+    if (command === "status --json") return ok(JSON.stringify(this.status()));
+    if (command === "serve status --json") return ok(JSON.stringify(this.serve()));
+    const https = args.find((arg) => arg.startsWith("--https="));
+    if (args[0] !== "serve" || https === undefined) return fail(`unexpected: ${command}`);
+    if (this.writeError !== null) return fail(this.writeError);
+    if (this.dropWrites) return ok("");
+    const port = Number(https.slice("--https=".length));
+    const target = args.at(-1) ?? "";
+    if (target === "off") {
+      if (!this.web.delete(port)) return fail("error: handler does not exist");
+      return ok("");
+    }
+    if (!args.includes("--bg")) return fail("this fake only runs --bg");
+    this.web.set(port, target);
+    return ok(`Available within your tailnet:\n\nhttps://${DNS_NAME}:${port}/\n`);
+  }
+
+  private status() {
+    const status = fixture("status.json");
+    status.Version = this.version;
+    status.BackendState = this.backendState;
+    status.CurrentTailnet.MagicDNSEnabled = this.magicDns;
+    if (!this.https) {
+      delete status.Self.CapMap.https;
+      status.CertDomains = null;
+    }
+    if (this.backendState === "NeedsLogin") {
+      status.CurrentTailnet = null;
+      status.Self.DNSName = "";
+    }
+    return status;
+  }
+
+  private serve() {
+    if (this.web.size === 0 && this.tcpForwards.size === 0) return {};
+    const tcp: Record<string, object> = {};
+    const web: Record<string, object> = {};
+    for (const [port, target] of this.tcpForwards) tcp[port] = { TCPForward: target };
+    for (const [port, proxy] of this.web) {
+      tcp[port] = { HTTPS: true };
+      web[`${DNS_NAME}:${port}`] = { Handlers: { "/": { Proxy: proxy } } };
+    }
+    return { TCP: tcp, Web: web };
+  }
+}
+
+function ok(stdout: string): RunResult {
+  return { exitCode: 0, stdout, stderr: "" };
+}
+
+function fail(stderr: string): RunResult {
+  return { exitCode: 1, stdout: "", stderr: `${stderr}\n` };
+}

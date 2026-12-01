@@ -1,0 +1,139 @@
+// Tailscale on one machine, through the host entry: is it ready, what does
+// Serve map, and change a mapping. Failures say how to fix them.
+//
+// Parsing adapted from bb's official Tailscale plugin
+// (plugins/tailscale/src/serve-config.ts), MIT License, Copyright (c) 2026 Michael Yong.
+import { PluginCliError } from "@get-bb/plugin-sdk";
+import { z } from "zod";
+import type { RunResult } from "./contract.js";
+
+export interface Machine {
+  hostId: string;
+  name: string;
+  tailscale(args: string[]): Promise<RunResult | null>;
+}
+
+const ADMIN_DNS = "https://login.tailscale.com/admin/dns";
+
+const statusSchema = z.object({
+  Version: z.string(),
+  BackendState: z.string(),
+  Self: z
+    .object({ DNSName: z.string(), CapMap: z.record(z.string(), z.unknown()).nullish() })
+    .nullish(),
+  CurrentTailnet: z.object({ MagicDNSEnabled: z.boolean() }).nullish(),
+  CertDomains: z.array(z.string()).nullish(),
+});
+
+const serveSchema = z.object({
+  TCP: z.record(z.string(), z.object({ TCPForward: z.string().optional() })).nullish(),
+  Web: z
+    .record(
+      z.string(),
+      z.object({
+        Handlers: z.record(z.string(), z.object({ Proxy: z.string().optional() })).nullish(),
+      }),
+    )
+    .nullish(),
+  Foreground: z
+    .record(z.string(), z.object({ TCP: z.record(z.string(), z.unknown()).nullish() }))
+    .nullish(),
+});
+
+/** Checks that Tailscale can share on this machine and returns its DNS name. */
+export async function dnsName(machine: Machine): Promise<string> {
+  const { name } = machine;
+  const result = await run(machine, ["status", "--json"]);
+  if (result.exitCode !== 0 && result.stdout.trim() === "") {
+    throw problem(`Tailscale isn't running on ${name} (${firstLine(result.stderr)}). Start it, then try again.`);
+  }
+  const status = statusSchema.parse(JSON.parse(result.stdout));
+  const version = status.Version.split("-")[0] ?? "";
+  const [major = 0, minor = 0] = version.split(".").map(Number);
+  if (major < 1 || (major === 1 && minor < 52)) {
+    throw problem(`${name} has Tailscale ${version}; Tailnet needs 1.52 or newer. Update Tailscale on ${name}, then try again.`);
+  }
+  if (status.BackendState === "NeedsLogin") {
+    throw problem(`Tailscale is signed out on ${name}. Sign in, then try again.`);
+  }
+  if (status.BackendState !== "Running") {
+    throw problem(`Tailscale isn't running on ${name} (${status.BackendState}). Start it, then try again.`);
+  }
+  const dns = status.Self?.DNSName.replace(/\.$/, "") ?? "";
+  if (!status.CurrentTailnet?.MagicDNSEnabled || dns === "") {
+    throw problem(`MagicDNS is off in your tailnet. Turn on MagicDNS at ${ADMIN_DNS}, then try again.`);
+  }
+  // CapMap.https is present with a null value when HTTPS is on.
+  if (!("https" in (status.Self?.CapMap ?? {})) || !status.CertDomains?.length) {
+    throw problem(`HTTPS certificates are off in your tailnet. Turn on HTTPS certificates at ${ADMIN_DNS}, then try again.`);
+  }
+  return dns;
+}
+
+/** What Tailscale Serve sends each port to: a proxy URL, or a description. */
+export async function serveTargets(machine: Machine): Promise<Map<number, string>> {
+  const text = (await check(machine, ["serve", "status", "--json"])).stdout.trim();
+  const config = serveSchema.parse(text === "" ? {} : JSON.parse(text));
+  const targets = new Map<number, string>();
+  for (const [port, tcp] of Object.entries(config.TCP ?? {})) {
+    targets.set(Number(port), tcp.TCPForward ? `TCP ${tcp.TCPForward}` : "another Serve handler");
+  }
+  for (const [host, web] of Object.entries(config.Web ?? {})) {
+    const port = Number(host.slice(host.lastIndexOf(":") + 1));
+    targets.set(port, web.Handlers?.["/"]?.Proxy ?? "another Serve handler");
+  }
+  for (const session of Object.values(config.Foreground ?? {})) {
+    for (const port of Object.keys(session.TCP ?? {})) {
+      targets.set(Number(port), "a foreground tailscale serve session");
+    }
+  }
+  return targets;
+}
+
+/** Maps an HTTPS port to a target, or removes it with "off", then checks Serve took it. */
+export async function serve(machine: Machine, port: number, target: string): Promise<void> {
+  const off = target === "off";
+  await check(
+    machine,
+    off ? ["serve", "--yes", `--https=${port}`, "off"] : ["serve", "--bg", "--yes", `--https=${port}`, target],
+  );
+  const now = (await serveTargets(machine)).get(port);
+  if (off ? now !== undefined : now !== target) {
+    throw problem(
+      `Tailscale didn't ${off ? "stop sharing" : "share"} port ${port} on ${machine.name}: \`tailscale serve status\` doesn't show the change. Try again.`,
+    );
+  }
+}
+
+export function serveUrl(dnsName: string, port: number): string {
+  return port === 443 ? `https://${dnsName}` : `https://${dnsName}:${port}`;
+}
+
+async function check(machine: Machine, args: string[]): Promise<RunResult> {
+  const result = await run(machine, args);
+  if (result.exitCode === 0) return result;
+  const { name } = machine;
+  if (/access denied/i.test(result.stderr)) {
+    throw problem(`Tailscale on ${name} doesn't let bb change Serve. Run \`sudo tailscale set --operator=$USER\` once on ${name}, then try again.`);
+  }
+  if (/already in use|server mode/i.test(result.stderr)) {
+    throw problem(`Another Windows user controls Tailscale on ${name}, so only they can change it. Run bb as that user, then try again.`);
+  }
+  throw problem(`tailscale ${args.join(" ")} failed on ${name}: ${firstLine(result.stderr) || firstLine(result.stdout)}`);
+}
+
+async function run(machine: Machine, args: string[]): Promise<RunResult> {
+  const result = await machine.tailscale(args);
+  if (result === null) {
+    throw problem(`Tailscale isn't installed on ${machine.name}. Install it from https://tailscale.com/download, then try again.`);
+  }
+  return result;
+}
+
+function firstLine(text: string): string {
+  return text.split("\n").find((line) => line.trim() !== "")?.trim() ?? "";
+}
+
+function problem(message: string): PluginCliError {
+  return new PluginCliError(message, { code: "tailscale" });
+}

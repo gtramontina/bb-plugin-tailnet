@@ -1,225 +1,120 @@
-// bb-plugin-tailnet — a BB plugin backend entry.
-//
-// The default export is a factory that receives the plugin API. BB supplies
-// the tiny defineRpcContract runtime helper; the API type remains type-only.
-//
-// The example is a todo list. One store in bb.storage.kv serves three
-// surfaces: the Example todos page (app.tsx, over RPC), the `bb tailnet` CLI
-// command (below), and the skill in skills/example-todos/SKILL.md that tells
-// agents how to use that command. A write from any surface publishes a realtime signal so
-// every open page refetches.
-import { randomUUID } from "node:crypto";
-import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
-import { z } from "zod";
+// Tailnet: shares the dev servers bb agents start on your Tailscale tailnet.
+// See docs/SPEC.md. This file wires the `bb tailnet` CLI and the lifecycle
+// events to the share rules in shares.ts.
+import { PluginCliError, cliCommand, defineCli, type BbPluginApi } from "@get-bb/plugin-sdk";
+import { createShares, type Share } from "./shares.js";
 
-const todoSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  done: z.boolean(),
-  createdAt: z.string(),
-});
-export type Todo = z.infer<typeof todoSchema>;
-
-// Both schemas run at the wire boundary. Handler input/output are inferred
-// from the shared contract; app.tsx imports only its type.
-export const rpcContract = defineRpcContract({
-  todos_list: {
-    input: z.null(),
-    output: z.object({ todos: z.array(todoSchema) }),
-  },
-  todos_add: {
-    input: z.object({ title: z.string().trim().min(1).max(200) }),
-    output: todoSchema,
-  },
-  todos_set_done: {
-    input: z.object({ id: z.string(), done: z.boolean() }),
-    output: todoSchema,
-  },
-  todos_remove: {
-    input: z.object({ id: z.string() }),
-    output: z.object({ removed: z.boolean() }),
-  },
-});
-
-/** Realtime channel app.tsx listens on; the payload is the todo count. */
-const TODOS_CHANGED = "todos-changed";
+const json = { type: "boolean", description: "Print JSON" } as const;
 
 export default async function plugin(bb: BbPluginApi) {
-  bb.log.info("loaded");
+  const shares = createShares(bb);
 
-  // Declarative settings — rendered in BB's settings UI and editable with
-  // `bb plugin config tailnet`. Add `secret: true` for values like API keys.
-  // Settings are read once per load: reload the plugin after changing one.
-  const settings = bb.settings.define({
-    showDone: {
-      type: "boolean",
-      label: "Show completed todos",
-      default: true,
-    },
-  });
-  const { showDone } = await settings.get();
-
-  // Namespaced key-value storage in bb.db (JSON values, up to 256KB each).
-  // For bigger or relational data use bb.storage.database().
-  async function readTodos(): Promise<Todo[]> {
-    return (await bb.storage.kv.get<Todo[]>("todos")) ?? [];
-  }
-  async function writeTodos(todos: Todo[]): Promise<void> {
-    await bb.storage.kv.set("todos", todos);
-    // Ephemeral broadcast to every connected client; nothing is persisted.
-    bb.realtime.publish(TODOS_CHANGED, { count: todos.length });
-  }
-
-  async function listTodos(): Promise<Todo[]> {
-    const todos = await readTodos();
-    return showDone ? todos : todos.filter((todo) => !todo.done);
-  }
-  async function addTodo(title: string): Promise<Todo> {
-    const todo: Todo = {
-      id: randomUUID().slice(0, 8),
-      title,
-      done: false,
-      createdAt: new Date().toISOString(),
-    };
-    await writeTodos([...(await readTodos()), todo]);
-    return todo;
-  }
-  async function setTodoDone(id: string, done: boolean): Promise<Todo | null> {
-    const todos = await readTodos();
-    const todo = todos.find((candidate) => candidate.id === id);
-    if (todo === undefined) return null;
-    todo.done = done;
-    await writeTodos(todos);
-    return todo;
-  }
-  async function removeTodo(id: string): Promise<boolean> {
-    const todos = await readTodos();
-    const remaining = todos.filter((todo) => todo.id !== id);
-    if (remaining.length === todos.length) return false;
-    await writeTodos(remaining);
-    return true;
-  }
-
-  bb.rpc.register(rpcContract, {
-    todos_list: async () => ({ todos: await listTodos() }),
-    todos_add: ({ title }) => addTodo(title),
-    todos_set_done: async ({ id, done }) => {
-      const todo = await setTodoDone(id, done);
-      if (todo === null) throw new Error(`No todo with id ${id}`);
-      return todo;
-    },
-    todos_remove: async ({ id }) => ({ removed: await removeTodo(id) }),
-  });
-
-  // The `bb tailnet` command: what agents (and you) use from a shell. Parsing
-  // argv is plugin-owned; `commands` is metadata BB renders into help and
-  // the generated plugin-commands skill without running plugin code.
-  const usage = [
-    "Usage:",
-    "  bb tailnet list [--json]",
-    "  bb tailnet add <title> [--json]",
-    "  bb tailnet done <todo-id> [--json]",
-    "  bb tailnet undo <todo-id> [--json]",
-    "  bb tailnet remove <todo-id> [--json]",
-  ].join("\n");
-  function formatTodo(todo: Todo): string {
-    return `[${todo.done ? "x" : " "}] ${todo.id}  ${todo.title}`;
-  }
-  bb.cli.register({
-    name: "tailnet",
-    summary: "Manage the Tailnet plugin's example todo list",
-    commands: [
-      { name: "list", summary: "List todos", usage: "bb tailnet list [--json]" },
-      {
-        name: "add",
-        summary: "Add a todo",
-        usage: "bb tailnet add <title> [--json]",
+  bb.cli.register(
+    defineCli({
+      name: "tailnet",
+      summary: "Share dev servers on your Tailscale tailnet",
+      description:
+        "Shares a local port at https://<machine>.<tailnet>.ts.net:<port>, reachable only from your tailnet. A share belongs to the thread that made it and goes away when that thread is archived or deleted.",
+      commands: {
+        expose: cliCommand({
+          summary: "Share a port on the calling thread's machine and print its URL",
+          positionals: [{ name: "port", description: "Local port the server listens on", required: true }],
+          options: { json },
+          async run({ positionals, options }, ctx) {
+            const hostId = await shares.hostOf(ctx.threadId);
+            const result = await shares.expose(hostId, parsePort(positionals.port), ctx.threadId ?? null);
+            return output(options.json, result, [
+              result.url,
+              ...result.notices.map((notice) => `note: ${notice}`),
+            ]);
+          },
+        }),
+        unexpose: cliCommand({
+          summary: "Stop a share Tailnet created (--all: every share, on every machine)",
+          positionals: [{ name: "port", description: "Shared port to stop" }],
+          options: { all: { type: "boolean", description: "Stop every share on every machine" }, json },
+          async run({ positionals, options }, ctx) {
+            if (options.all === (positionals.port !== undefined)) {
+              throw new PluginCliError("Give a port or --all.", { code: "usage" });
+            }
+            if (!options.all) {
+              const hostId = await shares.hostOf(ctx.threadId);
+              const result = await shares.unexpose(hostId, parsePort(positionals.port!));
+              return output(options.json, result, [`Stopped sharing port ${result.port} on ${result.machine}.`]);
+            }
+            const result = await shares.unexposeAll();
+            const lines = [
+              ...result.stopped.map((s) => `Stopped sharing port ${s.port} on ${s.machine}.`),
+              ...result.failed.map((f) => `Couldn't stop port ${f.port}: ${f.error}`),
+            ];
+            return {
+              ...output(options.json, result, lines.length > 0 ? lines : ["Tailnet isn't sharing anything."]),
+              exitCode: result.failed.length > 0 ? 1 : 0,
+            };
+          },
+        }),
+        shares: cliCommand({
+          summary: "List what Tailscale Serve shares on every machine",
+          options: { json },
+          async run({ options }) {
+            const machines = await shares.list();
+            return output(
+              options.json,
+              { machines },
+              machines.flatMap((m) => [
+                `${m.machine}: ${m.problem ?? "Tailscale is ready"}`,
+                ...m.shares.map((s) => `  ${s.url}  ${describe(s)}`),
+              ]),
+            );
+          },
+        }),
       },
-      {
-        name: "done",
-        summary: "Mark a todo done",
-        usage: "bb tailnet done <todo-id> [--json]",
-      },
-      {
-        name: "undo",
-        summary: "Mark a todo not done",
-        usage: "bb tailnet undo <todo-id> [--json]",
-      },
-      {
-        name: "remove",
-        summary: "Remove a todo",
-        usage: "bb tailnet remove <todo-id> [--json]",
-      },
-    ],
-    async run(argv) {
-      const json = argv.includes("--json");
-      const [command, ...args] = argv.filter((arg) => arg !== "--json");
-      const reply = (value: unknown, text: string) => ({
-        exitCode: 0,
-        stdout: json ? JSON.stringify(value) : text,
+    }),
+  );
+
+  const removeThreadShares = ({ thread }: { thread: { id: string } }) =>
+    shares.reconcile((share: Share) => share.threadId === thread.id);
+  bb.events.on("thread.archived", removeThreadShares);
+  bb.events.on("thread.deleted", removeThreadShares);
+  bb.events.on("experimental_host.deleted", ({ host }) =>
+    shares.reconcile((share) => share.hostId === host.id),
+  );
+
+  // Events aren't replayed, so catch up on start, and when a machine comes back.
+  bb.background.service("reconcile", {
+    async start(signal) {
+      const unsubscribe = bb.sdk.subscribe({
+        event: "host:changed",
+        callback: ({ id, changes }) => {
+          if (id !== undefined && changes.includes("host-connected")) {
+            void shares.reconcile((share) => share.hostId === id);
+          }
+        },
       });
-      const notFound = (missingId: string) => ({
-        exitCode: 1,
-        stderr: `No todo with id ${missingId}. Run "bb tailnet list" to see ids.`,
-      });
-      const todoId = args[0];
-      switch (command) {
-        case undefined:
-        case "help":
-        case "--help":
-          return { exitCode: 0, stdout: usage };
-        case "list": {
-          const todos = await listTodos();
-          return reply(
-            todos,
-            todos.length === 0 ? "No todos." : todos.map(formatTodo).join("\n"),
-          );
-        }
-        case "add": {
-          const title = args.join(" ").trim();
-          if (title === "") break;
-          const todo = await addTodo(title);
-          return reply(todo, `Added ${formatTodo(todo)}`);
-        }
-        case "done":
-        case "undo": {
-          if (todoId === undefined || args.length !== 1) break;
-          const todo = await setTodoDone(todoId, command === "done");
-          if (todo === null) return notFound(todoId);
-          return reply(todo, formatTodo(todo));
-        }
-        case "remove": {
-          if (todoId === undefined || args.length !== 1) break;
-          if (!(await removeTodo(todoId))) return notFound(todoId);
-          return reply({ removed: true, id: todoId }, `Removed ${todoId}`);
-        }
+      await shares.reconcile();
+      if (!signal.aborted) {
+        await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
       }
-      return { exitCode: 1, stderr: usage };
+      unsubscribe();
     },
   });
+}
 
-  // Cleanup on reload/disable/shutdown; hooks run LIFO. The sanctioned place
-  // to clear timers and close connections.
-  bb.onDispose(() => {
-    bb.log.info("disposed");
-  });
+function parsePort(value: string): number {
+  const port = Number(value);
+  if (!/^\d+$/.test(value) || port < 1 || port > 65535) {
+    throw new PluginCliError(`"${value}" isn't a port; give a number from 1 to 65535.`, { code: "usage" });
+  }
+  return port;
+}
 
-  // Long-lived background work: starts after load, gets an AbortSignal on
-  // reload/disable/shutdown, and restarts with backoff if it crashes. Sleeps
-  // must wake on abort — a plain setTimeout sleeps through the stop window
-  // and the plugin reports "degraded (service did not stop)" on reload.
-  // bb.background.service("worker", {
-  //   async start(signal) {
-  //     while (!signal.aborted) {
-  //       await new Promise((resolve) => {
-  //         const timer = setTimeout(resolve, 60_000);
-  //         signal.addEventListener(
-  //           "abort",
-  //           () => { clearTimeout(timer); resolve(undefined); },
-  //           { once: true },
-  //         );
-  //       });
-  //     }
-  //   },
-  // });
+function describe(row: { owner: string; threadId: string | null; threadTitle: string | null }): string {
+  if (row.owner === "bb") return "bb";
+  if (row.owner === "outside") return "added outside bb";
+  if (row.threadId === null) return "shared outside a thread";
+  return `shared by thread "${row.threadTitle ?? "untitled"}" (${row.threadId})`;
+}
+
+function output(asJson: boolean, value: unknown, lines: string[]) {
+  return { exitCode: 0, stdout: `${asJson ? JSON.stringify(value) : lines.join("\n")}\n` };
 }
