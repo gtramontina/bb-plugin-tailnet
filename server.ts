@@ -9,7 +9,7 @@ import {
   type BbPluginApi,
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { portSchema, rpcContract } from "./contract.js";
+import { READY, ownerLabel, portSchema, rpcContract } from "./contract.js";
 import { createShares } from "./shares.js";
 
 const json = { type: "boolean", description: "Print JSON" } as const;
@@ -93,8 +93,8 @@ export default async function plugin(bb: BbPluginApi) {
               options.json,
               { machines },
               machines.flatMap((m) => [
-                `${m.machine}: ${m.problem ?? "Tailscale is ready"}`,
-                ...m.shares.map((s) => `  ${s.url}  ${describe(s)}`),
+                `${m.machine}: ${m.problem ?? READY}`,
+                ...m.shares.map((s) => `  ${s.url}  ${ownerLabel(s) ?? `shared by thread "${s.threadTitle}" (${s.threadId})`}`),
               ]),
             );
           },
@@ -152,13 +152,6 @@ function parsePort(value: string): number {
     throw new PluginCliError(`"${value}" isn't a port; give a number from 1 to 65535.`, { code: "usage" });
   }
   return port;
-}
-
-function describe(row: { owner: string; threadId: string | null; threadTitle: string | null }): string {
-  if (row.owner === "bb") return "bb";
-  if (row.owner === "outside") return "added outside bb";
-  if (row.threadId === null) return "shared outside a thread";
-  return `shared by thread "${row.threadTitle ?? "untitled"}" (${row.threadId})`;
 }
 
 function output(asJson: boolean, value: unknown, lines: string[]) {

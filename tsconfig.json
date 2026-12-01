@@ -12,11 +12,6 @@
     "types": [
       "node"
     ],
-    "paths": {
-      "@/*": [
-        "./*"
-      ]
-    },
     "noEmit": true,
     "skipLibCheck": false
   },
@@ -25,7 +20,6 @@
     "*.tsx",
     "testing",
     "components",
-    "lib",
-    "hooks"
+    "lib"
   ]
 }

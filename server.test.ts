@@ -619,14 +619,14 @@ describe("Settings RPC", () => {
 
   it("refreshes open Settings pages when shares change, and only then", async () => {
     const bb = await load();
-    const invalidations = () => bb.harness.inspection.experimental_rpcInvalidations.length;
+    const { inspection } = bb.harness;
 
     await bb.cli(["expose", "3000"]);
-    const afterExpose = invalidations();
     await bb.cli(["expose", "3000"]); // already shared: nothing changes
+    const afterNoChange = [...inspection.experimental_rpcInvalidations];
     await bb.cli(["unexpose", "3000"]);
 
-    expect(afterExpose).toBe(1);
-    expect(bb.harness.inspection.experimental_rpcInvalidations).toEqual([["shares"], ["shares"]]);
+    expect(afterNoChange).toEqual([["shares"]]);
+    expect(inspection.experimental_rpcInvalidations).toEqual([["shares"], ["shares"]]);
   });
 });

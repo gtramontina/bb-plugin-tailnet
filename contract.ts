@@ -27,24 +27,37 @@ export const hostContract = defineRpcContract({
 /** Changes to shares mark this tag stale, so open Settings pages refresh. */
 export const SHARES_TAG = "shares";
 
+const sharedPortSchema = z.object({
+  url: z.string(),
+  port: portSchema,
+  target: z.string(),
+  owner: z.enum(["tailnet", "bb", "outside"]),
+  threadId: z.string().nullable(),
+  /** Set whenever threadId is. */
+  threadTitle: z.string().nullable(),
+});
+
+export type SharedPort = z.infer<typeof sharedPortSchema>;
+
 const machineSharesSchema = z.object({
   hostId: z.string(),
   machine: z.string(),
   /** What keeps Tailscale from sharing there ("offline" included); null when it is ready. */
   problem: z.string().nullable(),
-  shares: z.array(
-    z.object({
-      url: z.string(),
-      port: portSchema,
-      target: z.string(),
-      owner: z.enum(["tailnet", "bb", "outside"]),
-      threadId: z.string().nullable(),
-      threadTitle: z.string().nullable(),
-    }),
-  ),
+  shares: z.array(sharedPortSchema),
 });
 
 export type MachineShares = z.infer<typeof machineSharesSchema>;
+
+// The words `bb tailnet shares` and the Settings section both use.
+export const READY = "Tailscale is ready";
+
+/** A row's label; null for one of Tailnet's shares that a thread owns, shown as that thread. */
+export function ownerLabel(row: SharedPort): string | null {
+  if (row.owner === "bb") return "bb";
+  if (row.owner === "outside") return "added outside bb";
+  return row.threadId === null ? "shared outside a thread" : null;
+}
 
 export const rpcContract = defineRpcContract({
   /** What Tailscale Serve shares on every machine, as `bb tailnet shares` lists it. */

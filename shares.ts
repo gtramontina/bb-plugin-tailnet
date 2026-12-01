@@ -2,7 +2,7 @@
 // creating, stopping, listing and reconciling them.
 import { PluginCliError, experimental_BbHttpError, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { SHARES_TAG, hostContract, portSchema, type MachineShares } from "./contract.js";
+import { SHARES_TAG, hostContract, portSchema, type MachineShares, type SharedPort } from "./contract.js";
 import { dnsName, readiness, serve, serveTargets, serveUrl, type Machine } from "./tailscale.js";
 
 const shareSchema = z.object({
@@ -83,7 +83,7 @@ export function createShares(bb: BbPluginApi) {
     hostId: string,
     target: string,
     share: Share | undefined,
-  ): Promise<MachineShares["shares"][number]["owner"]> {
+  ): Promise<SharedPort["owner"]> {
     if (share?.target === target) return "tailnet";
     const url = URL.parse(target);
     const bbItself =
@@ -111,13 +111,9 @@ export function createShares(bb: BbPluginApi) {
     }
   }
 
-  async function threadTitle(threadId: string): Promise<string | null> {
-    try {
-      const thread = await bb.sdk.threads.get({ threadId });
-      return thread.title ?? thread.titleFallback;
-    } catch {
-      return null;
-    }
+  async function threadTitle(threadId: string): Promise<string> {
+    const thread = await bb.sdk.threads.get({ threadId }).catch(() => null);
+    return thread?.title ?? thread?.titleFallback ?? "Untitled thread";
   }
 
   async function unexpose(hostId: string, port: number) {
@@ -211,8 +207,10 @@ export function createShares(bb: BbPluginApi) {
           if (host.status !== "connected") return { ...base, problem: "offline", shares: [] };
           try {
             const m = machine(host);
+            const reading = serveTargets(m); // alongside the readiness check, whose message wins
+            reading.catch(() => {});
             const dns = await dnsName(m);
-            const targets = [...(await serveTargets(m))].sort(([a], [b]) => a - b);
+            const targets = [...(await reading)].sort(([a], [b]) => a - b);
             const rows = await Promise.all(
               targets.map(async ([port, target]) => {
                 const share = shares.find((s) => s.hostId === host.id && s.dnsName === dns && s.port === port);

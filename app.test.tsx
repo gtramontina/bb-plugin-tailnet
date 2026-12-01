@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
-import { fireEvent, waitFor } from "@testing-library/react";
-import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
+import { cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { loadPluginApp, renderSlot, type PluginRpcTestHandlers } from "@get-bb/plugin-sdk/testing/app";
 import { rpcContract, type MachineShares } from "./contract.js";
 
 const DNS = "devbox.tail1234.ts.net";
@@ -29,21 +29,15 @@ const machines: MachineShares[] = [
 
 const app = await loadPluginApp(() => import("./app.js"));
 
-const slots: ReturnType<typeof renderSlot>[] = [];
+afterEach(cleanup);
 
-afterEach(() => {
-  for (const slot of slots.splice(0)) slot.lifecycle.unmount();
-});
-
-type Stop = (input: { hostId: string; port: number }) => { machine: string; port: number };
+type Stop = PluginRpcTestHandlers<typeof rpcContract>["stop"];
 
 function render(stop: Stop = (input) => ({ machine: "devbox", port: input.port })) {
-  const slot = renderSlot<object, typeof rpcContract>(app.settingsSections[0]!, {}, {
+  return renderSlot<object, typeof rpcContract>(app.settingsSections[0]!, {}, {
     experimental_rpcContract: rpcContract,
     rpc: { shares: () => ({ machines }), stop },
   });
-  slots.push(slot);
-  return slot;
 }
 
 describe("Settings section", () => {
