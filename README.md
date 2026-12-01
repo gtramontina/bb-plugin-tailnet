@@ -83,3 +83,7 @@ bb plugin install . # then `bb plugin dev` to rebuild and reload on save
 Tests never run real Tailscale: `testing/fake-tailscale.ts` keeps an in-memory
 Serve config built from real, anonymised `tailscale status --json` and
 `tailscale serve status --json` output. `docs/SPEC.md` is the design.
+
+---
+
+Not affiliated with Tailscale Inc. Tailscale is a registered trademark of Tailscale Inc.
