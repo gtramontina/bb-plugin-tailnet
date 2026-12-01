@@ -94,7 +94,7 @@ export default async function plugin(bb: BbPluginApi) {
               { machines },
               machines.flatMap((m) => [
                 `${m.machine}: ${m.problem ?? READY}`,
-                ...m.shares.map((s) => `  ${s.url}  ${ownerLabel(s) ?? `shared by thread "${s.thread?.title}" (${s.thread?.id})`}`),
+                ...m.shares.map((s) => `  ${s.url}  ${ownerLabel(s) ?? `Shared by thread "${s.thread?.title}" (${s.thread?.id})`}`),
               ]),
             );
           },

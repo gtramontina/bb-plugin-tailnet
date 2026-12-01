@@ -50,12 +50,13 @@ export type MachineShares = z.infer<typeof machineSharesSchema>;
 
 // The words `bb tailnet shares` and the Settings section both use.
 export const READY = "Tailscale is ready";
+export const OFFLINE = "Offline. Its shares come back when it reconnects.";
 
 /** A row's label; null for one of Tailnet's shares that a thread owns, shown as that thread. */
 export function ownerLabel(row: SharedPort): string | null {
-  if (row.owner === "bb") return "bb";
-  if (row.owner === "outside") return "added outside bb";
-  return row.thread === null ? "shared outside a thread" : null;
+  if (row.owner === "bb") return "bb's own address";
+  if (row.owner === "outside") return "Set up outside bb";
+  return row.thread === null ? "Shared outside a thread" : null;
 }
 
 export const rpcContract = defineRpcContract({

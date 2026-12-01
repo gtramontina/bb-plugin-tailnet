@@ -2,7 +2,7 @@
 // creating, stopping, listing and reconciling them.
 import { PluginCliError, experimental_BbHttpError, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { SHARES_TAG, hostContract, portSchema, type MachineShares, type SharedPort } from "./contract.js";
+import { OFFLINE, SHARES_TAG, hostContract, portSchema, type MachineShares, type SharedPort } from "./contract.js";
 import { dnsName, readiness, serve, serveTargets, serveUrl, type Machine } from "./tailscale.js";
 
 const shareSchema = z.object({
@@ -174,7 +174,7 @@ export function createShares(bb: BbPluginApi) {
         } else if (owner === "outside") {
           if (share !== null) await forget(hostId, port); // its mapping was replaced
           throw new PluginCliError(
-            `Port ${port} on ${m.name} is already shared to ${current}, added outside bb. Pick another port.`,
+            `Port ${port} on ${m.name} is already shared to ${current}, set up outside bb. Pick another port.`,
             { code: "port_in_use" },
           );
         }
@@ -204,9 +204,10 @@ export function createShares(bb: BbPluginApi) {
       return Promise.all(
         hosts.map(async (host) => {
           const base = { hostId: host.id, machine: host.name };
-          if (host.status !== "connected") return { ...base, problem: "offline", shares: [] };
+          if (host.status !== "connected") return { ...base, problem: OFFLINE, shares: [] };
           try {
-            const m = machine(host);
+            // Listed under the machine's name, so its messages needn't repeat it.
+            const m = { ...machine(host), name: "this machine" };
             const reading = serveTargets(m); // alongside the readiness check, whose message wins
             reading.catch(() => {});
             const dns = await dnsName(m);

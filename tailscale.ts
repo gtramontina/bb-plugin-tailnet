@@ -71,7 +71,7 @@ function problemWith(status: z.infer<typeof statusSchema>, name: string, dns: st
   const [major = 0, minor = 0] = version.split(".").map(Number);
   // 1.70 is the first to keep a `localhost` target as is, so its proxy reaches 127.0.0.1 or ::1.
   if (major < 1 || (major === 1 && minor < 70)) {
-    return `${name} has Tailscale ${version}; Tailnet needs 1.70 or newer. Update Tailscale on ${name}, then try again.`;
+    return `Tailscale ${version} on ${name} is too old; Tailnet needs 1.70 or newer. Update it, then try again.`;
   }
   if (status.BackendState === "NeedsLogin") {
     return `Tailscale is signed out on ${name}. Sign in, then try again.`;

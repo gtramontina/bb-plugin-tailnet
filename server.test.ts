@@ -180,7 +180,7 @@ describe("bb tailnet expose", () => {
 
     expect(web.exitCode).toBe(1);
     expect(web.stderr).toContain(
-      "Port 8080 on devbox is already shared to http://127.0.0.1:9999, added outside bb",
+      "Port 8080 on devbox is already shared to http://127.0.0.1:9999, set up outside bb",
     );
     expect(tcp.stderr).toContain("already shared to TCP 127.0.0.1:22");
     expect(bb.server.writes).toEqual([]);
@@ -201,7 +201,7 @@ describe("bb tailnet expose", () => {
     ["isn't running", (t: FakeTailscale) => (t.daemonDown = true), "Tailscale isn't running on devbox (failed to connect to local tailscaled; it doesn't appear to be running). Start it"],
     ["is stopped", (t: FakeTailscale) => (t.backendState = "Stopped"), "Tailscale isn't running on devbox (Stopped). Start it"],
     ["is signed out", (t: FakeTailscale) => (t.backendState = "NeedsLogin"), "Tailscale is signed out on devbox. Sign in"],
-    ["is too old", (t: FakeTailscale) => (t.version = "1.68.2-abc"), "devbox has Tailscale 1.68.2; Tailnet needs 1.70 or newer"],
+    ["is too old", (t: FakeTailscale) => (t.version = "1.68.2-abc"), "Tailscale 1.68.2 on devbox is too old; Tailnet needs 1.70 or newer"],
     ["has MagicDNS off", (t: FakeTailscale) => (t.magicDns = false), "Turn on MagicDNS at https://login.tailscale.com/admin/dns"],
     ["has HTTPS off", (t: FakeTailscale) => (t.https = false), "Turn on HTTPS certificates at https://login.tailscale.com/admin/dns"],
   ])("says how to fix Tailscale when it %s", async (_, breakIt, message) => {
@@ -397,14 +397,23 @@ describe("bb tailnet shares", () => {
     expect(result.stdout).toBe(
       [
         "devbox: Tailscale is ready",
-        `  ${URL_3000}  shared by thread "Fix login" (thr_1)`,
-        `  https://${DNS_NAME}:4000  shared outside a thread`,
-        `  https://${DNS_NAME}:8080  added outside bb`,
-        `  https://${DNS_NAME}:38886  bb`,
-        "laptop: offline",
+        `  ${URL_3000}  Shared by thread "Fix login" (thr_1)`,
+        `  https://${DNS_NAME}:4000  Shared outside a thread`,
+        `  https://${DNS_NAME}:8080  Set up outside bb`,
+        `  https://${DNS_NAME}:38886  bb's own address`,
+        "laptop: Offline. Its shares come back when it reconnects.",
         "",
       ].join("\n"),
     );
+  });
+
+  it("words a machine's problem without repeating its name", async () => {
+    const bb = await load();
+    bb.laptop.backendState = "Stopped";
+
+    const { body } = await bb.json(["shares"]);
+
+    expect(body.machines[1].problem).toBe("Tailscale isn't running on this machine (Stopped). Start it, then try again.");
   });
 
   it("says what to fix on a machine where Tailscale isn't ready, with --json", async () => {
