@@ -1,5 +1,5 @@
 // The wire contracts: the server's calls to the host entry on each machine,
-// and the Settings section's calls to the server.
+// and the Settings section's calls to the server, plus the words both ends show.
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 
@@ -32,9 +32,8 @@ const sharedPortSchema = z.object({
   port: portSchema,
   target: z.string(),
   owner: z.enum(["tailnet", "bb", "outside"]),
-  threadId: z.string().nullable(),
-  /** Set whenever threadId is. */
-  threadTitle: z.string().nullable(),
+  /** The thread that owns one of Tailnet's shares; null for anything else. */
+  thread: z.object({ id: z.string(), title: z.string() }).nullable(),
 });
 
 export type SharedPort = z.infer<typeof sharedPortSchema>;
@@ -56,7 +55,7 @@ export const READY = "Tailscale is ready";
 export function ownerLabel(row: SharedPort): string | null {
   if (row.owner === "bb") return "bb";
   if (row.owner === "outside") return "added outside bb";
-  return row.threadId === null ? "shared outside a thread" : null;
+  return row.thread === null ? "shared outside a thread" : null;
 }
 
 export const rpcContract = defineRpcContract({

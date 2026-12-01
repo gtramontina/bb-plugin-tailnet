@@ -9,7 +9,7 @@ import {
   type BbPluginApi,
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { READY, ownerLabel, portSchema, rpcContract } from "./contract.js";
+import { READY, SHARES_TAG, ownerLabel, portSchema, rpcContract } from "./contract.js";
 import { createShares } from "./shares.js";
 
 const json = { type: "boolean", description: "Print JSON" } as const;
@@ -94,7 +94,7 @@ export default async function plugin(bb: BbPluginApi) {
               { machines },
               machines.flatMap((m) => [
                 `${m.machine}: ${m.problem ?? READY}`,
-                ...m.shares.map((s) => `  ${s.url}  ${ownerLabel(s) ?? `shared by thread "${s.threadTitle}" (${s.threadId})`}`),
+                ...m.shares.map((s) => `  ${s.url}  ${ownerLabel(s) ?? `shared by thread "${s.thread?.title}" (${s.thread?.id})`}`),
               ]),
             );
           },
@@ -132,6 +132,10 @@ export default async function plugin(bb: BbPluginApi) {
       const unsubscribe = bb.sdk.subscribe({
         event: "host:changed",
         callback: ({ id, changes }) => {
+          // Open Settings pages show offline machines differently.
+          if (changes.includes("host-connected") || changes.includes("host-disconnected")) {
+            bb.rpc.experimental_invalidate([SHARES_TAG]);
+          }
           if (id !== undefined && changes.includes("host-connected")) {
             void shares.reconcile((share) => share.hostId === id);
           }

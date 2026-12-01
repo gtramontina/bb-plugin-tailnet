@@ -12,10 +12,10 @@ const machines: MachineShares[] = [
     machine: "devbox",
     problem: null,
     shares: [
-      { url: `https://${DNS}:3000`, port: 3000, target: "http://localhost:3000", owner: "tailnet", threadId: "thr_1", threadTitle: "Fix login" },
-      { url: `https://${DNS}:4000`, port: 4000, target: "http://localhost:4000", owner: "tailnet", threadId: null, threadTitle: null },
-      { url: `https://${DNS}:8080`, port: 8080, target: "http://127.0.0.1:8080", owner: "outside", threadId: null, threadTitle: null },
-      { url: `https://${DNS}:38886`, port: 38886, target: "http://127.0.0.1:38886", owner: "bb", threadId: null, threadTitle: null },
+      { url: `https://${DNS}:3000`, port: 3000, target: "http://localhost:3000", owner: "tailnet", thread: { id: "thr_1", title: "Fix login" } },
+      { url: `https://${DNS}:4000`, port: 4000, target: "http://localhost:4000", owner: "tailnet", thread: null },
+      { url: `https://${DNS}:8080`, port: 8080, target: "http://127.0.0.1:8080", owner: "outside", thread: null },
+      { url: `https://${DNS}:38886`, port: 38886, target: "http://127.0.0.1:38886", owner: "bb", thread: null },
     ],
   },
   { hostId: "host-laptop", machine: "laptop", problem: "offline", shares: [] },
@@ -59,6 +59,20 @@ describe("Settings section", () => {
       "Stop sharing port 3000 on devbox",
       "Stop sharing port 4000 on devbox",
     ]);
+  });
+
+  it("says why the list couldn't load", async () => {
+    const slot = renderSlot<object, typeof rpcContract>(app.settingsSections[0]!, {}, {
+      experimental_rpcContract: rpcContract,
+      rpc: {
+        shares: () => {
+          throw new Error("bb doesn't know the server's machine yet");
+        },
+        stop: () => ({ machine: "devbox", port: 3000 }),
+      },
+    });
+
+    expect((await slot.findByRole("alert")).textContent).toContain("Couldn't list shares:");
   });
 
   it("stops one of Tailnet's shares", async () => {

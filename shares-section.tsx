@@ -45,18 +45,18 @@ function ShareRow({ hostId, machine, share }: { hostId: string; machine: string;
   return (
     <SettingsListItem
       title={
-        <UrlLink href={share.url} target="_blank" className={LINK}>
+        <UrlLink href={share.url} className={LINK}>
           {share.url}
         </UrlLink>
       }
       meta={[`port ${share.port}`]}
       badge={ours ? undefined : (label ?? undefined)}
       description={
-        !ours ? undefined : share.threadId === null ? (
+        !ours ? undefined : share.thread === null ? (
           label
         ) : (
-          <UrlLink href={navigate.experimental_threadHref(share.threadId)} className={LINK}>
-            {share.threadTitle}
+          <UrlLink href={navigate.experimental_threadHref(share.thread.id)} className={LINK}>
+            {share.thread.title}
           </UrlLink>
         )
       }

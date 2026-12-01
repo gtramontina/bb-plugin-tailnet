@@ -426,8 +426,7 @@ describe("bb tailnet shares", () => {
         port: 38886,
         target: "http://127.0.0.1:38886",
         owner: "bb",
-        threadId: null,
-        threadTitle: null,
+        thread: null,
       },
     ]);
   });
@@ -615,6 +614,19 @@ describe("Settings RPC", () => {
     expect(bb.server.web.has(3000)).toBe(false);
     await expect(refused).rejects.toThrow("Tailnet isn't sharing port 38886 on devbox.");
     expect(bb.server.web.has(38886)).toBe(true);
+  });
+
+  it("refreshes open Settings pages when a machine goes offline or comes back", async () => {
+    const bb = await load();
+    const service = bb.harness.behavior.runService("reconcile");
+
+    bb.hostChanged({ entity: "host", type: "changed", id: LAPTOP, changes: ["host-disconnected"] });
+    bb.hostChanged({ entity: "host", type: "changed", id: LAPTOP, changes: ["host-connected"] });
+    bb.hostChanged({ entity: "host", type: "changed", id: LAPTOP, changes: ["provider-commands-changed"] });
+
+    expect(bb.harness.inspection.experimental_rpcInvalidations).toEqual([["shares"], ["shares"]]);
+    service.controller.abort();
+    await service.done;
   });
 
   it("refreshes open Settings pages when shares change, and only then", async () => {

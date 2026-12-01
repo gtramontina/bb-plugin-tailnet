@@ -221,8 +221,7 @@ export function createShares(bb: BbPluginApi) {
                   port,
                   target,
                   owner,
-                  threadId,
-                  threadTitle: threadId === null ? null : await threadTitle(threadId),
+                  thread: threadId === null ? null : { id: threadId, title: await threadTitle(threadId) },
                 };
               }),
             );

@@ -18,8 +18,8 @@ never plain HTTP.
   [DNS settings](https://login.tailscale.com/admin/dns).
 - macOS or Linux. Windows should work but is untested; see
   [Windows: needs confirmation](https://github.com/gtramontina/bb-plugin-tailnet/issues/1).
-- Linux: Tailscale only lets root or its operator user change Serve. Run
-  `sudo tailscale set --operator=$USER` once.
+- Linux: Tailscale only lets root, its operator user, or the user tailscaled
+  runs as change Serve. Run `sudo tailscale set --operator=$USER` once.
 
 ## Install
 
@@ -27,8 +27,8 @@ never plain HTTP.
 bb plugin install https://github.com/gtramontina/bb-plugin-tailnet
 ```
 
-To reach bb itself over Tailscale, use bb's official Tailscale plugin; Tailnet
-only shares your dev servers. If you don't use getbb.app, disable bb Connect so
+To reach bb itself over Tailscale, use bb's official Tailscale plugin
+(`bb--tailscale`, built into bb); Tailnet only shares your dev servers. If you don't use getbb.app, disable bb Connect so
 agents don't get two sets of sharing instructions:
 
 ```sh
@@ -75,7 +75,7 @@ bb tailnet unexpose --all
 
 ```sh
 npm install
-npm test            # vitest: CLI, events and RPC over a fake Tailscale
+npm test            # vitest: CLI, events, RPC and the Settings section, over a fake Tailscale
 npm run typecheck
 bb plugin install . # then `bb plugin dev` to rebuild and reload on save
 ```
