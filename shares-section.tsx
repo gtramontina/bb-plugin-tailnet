@@ -8,6 +8,7 @@ import {
   experimental_copyToClipboard,
   experimental_useRpcMutation,
   experimental_useRpcQuery,
+  experimental_useThreadTitleDisplayText,
   useBbNavigate,
 } from "@get-bb/plugin-sdk/app";
 import { Button } from "./components/ui/button.js";
@@ -22,7 +23,11 @@ const LINK = "underline decoration-border underline-offset-2 hover:decoration-cu
 const HIT_44 = "relative after:absolute after:content-['']";
 
 export function SharesSection() {
-  const { data, error, refetch } = experimental_useRpcQuery({ contract: rpcContract, method: "shares", input: null });
+  const { data, error, refetch, isFetching } = experimental_useRpcQuery({
+    contract: rpcContract,
+    method: "shares",
+    input: null,
+  });
   if (data === undefined) {
     return (
       <SettingsList>
@@ -38,14 +43,22 @@ export function SharesSection() {
       {error ? <SettingsListMessage tone="error">Couldn't refresh: {error.message}</SettingsListMessage> : null}
       <SettingsList label="Shared ports">
         {data.machines.map((machine) => (
-          <Machine key={machine.hostId} {...machine} refresh={() => void refetch()} />
+          <Machine key={machine.hostId} {...machine} refresh={() => void refetch()} refreshing={isFetching} />
         ))}
       </SettingsList>
     </div>
   );
 }
 
-function Machine({ hostId, machine, problem, shares, refresh }: MachineShares & { refresh: () => void }) {
+function Machine({
+  hostId,
+  machine,
+  problem,
+  shares,
+  refresh,
+  refreshing,
+}: MachineShares & { refresh: () => void; refreshing: boolean }) {
+  const quiet = problem === null || problem === OFFLINE;
   const ours = shares.filter((share) => share.owner === "tailnet");
   const others = shares.filter((share) => share.owner !== "tailnet");
   return (
@@ -66,13 +79,14 @@ function Machine({ hostId, machine, problem, shares, refresh }: MachineShares & 
             variant="ghost"
             size="icon"
             aria-label={`Refresh ${machine}`}
+            disabled={refreshing}
             onClick={refresh}
             className={cn("ml-auto size-7 shrink-0 text-muted-foreground after:-inset-2", HIT_44)}
           >
             <Icon name="RotateCcw" className="size-3.5" />
           </Button>
         </div>
-        <p className={cn("text-xs", problem === null || problem === OFFLINE ? "text-muted-foreground" : "text-sm text-foreground")}>
+        <p className={quiet ? "text-xs text-muted-foreground" : "text-sm text-foreground"}>
           {problem === null ? READY : withLinks(problem)}
         </p>
       </div>
@@ -95,6 +109,7 @@ function ShareRow({ hostId, machine, share }: { hostId: string; machine: string;
   const navigate = useBbNavigate();
   const stop = experimental_useRpcMutation({ contract: rpcContract, method: "stop" });
   const { copied, markCopied } = useCopiedFeedback();
+  const threadTitle = experimental_useThreadTitleDisplayText(share.thread?.title ?? "");
   async function onStop(button: HTMLButtonElement) {
     try {
       await stop.mutate({ hostId, port: share.port });
@@ -130,10 +145,10 @@ function ShareRow({ hostId, machine, share }: { hostId: string; machine: string;
               Shared by thread ·{" "}
               <UrlLink
                 href={navigate.experimental_threadHref(share.thread.id)}
-                aria-label={`Thread: ${share.thread.title}`}
+                aria-label={`Thread: ${threadTitle}`}
                 className={cn("text-foreground", LINK)}
               >
-                {share.thread.title}
+                {threadTitle}
               </UrlLink>
             </>
           )}
@@ -179,20 +194,20 @@ function OtherMappings({ others, more }: { others: SharedPort[]; more: boolean }
             <p>
               Forwards to <code>{share.target}</code>
             </p>
-            <p>{removal(share)}</p>
+            <p>
+              {share.remove === null ? (
+                "To remove it, stop that tailscale serve session."
+              ) : (
+                <>
+                  To remove it: <code>{share.remove}</code>
+                </>
+              )}
+            </p>
           </li>
         ))}
       </ul>
     </details>
   );
-}
-
-/** How to remove a mapping Tailnet doesn't manage. */
-function removal(share: SharedPort) {
-  if (share.owner === "bb") return <>To remove it: <code>bb tailscale teardown</code></>;
-  if (share.target === "a foreground tailscale serve session") return "To remove it, stop that tailscale serve session.";
-  const flag = share.target.startsWith("TCP ") ? "--tcp" : "--https";
-  return <>To remove it: <code>{`tailscale serve ${flag}=${share.port} off`}</code></>;
 }
 
 /** Text with its https:// URLs as links. */

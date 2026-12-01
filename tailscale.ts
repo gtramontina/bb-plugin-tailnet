@@ -25,7 +25,9 @@ const statusSchema = z.object({
 });
 
 const serveSchema = z.object({
-  TCP: z.record(z.string(), z.object({ TCPForward: z.string().optional() })).nullish(),
+  TCP: z
+    .record(z.string(), z.object({ HTTP: z.boolean().optional(), TCPForward: z.string().optional() }))
+    .nullish(),
   Web: z
     .record(
       z.string(),
@@ -89,24 +91,39 @@ function problemWith(status: z.infer<typeof statusSchema>, name: string, dns: st
   return null;
 }
 
-/** What Tailscale Serve sends each port to: a proxy URL, or a description. */
-export async function serveTargets(machine: Machine): Promise<Map<number, string>> {
+export interface ServeMapping {
+  /** What Serve sends the port to: a proxy URL, or a description. */
+  target: string;
+  /** The command that removes it; null for a foreground session, which ends when it stops. */
+  remove: string | null;
+}
+
+/** What Tailscale Serve maps each port to. */
+export async function serveTargets(machine: Machine): Promise<Map<number, ServeMapping>> {
   const text = (await check(machine, ["serve", "status", "--json"])).stdout.trim();
   const config = serveSchema.parse(text === "" ? {} : JSON.parse(text));
-  const targets = new Map<number, string>();
-  for (const [port, tcp] of Object.entries(config.TCP ?? {})) {
-    targets.set(Number(port), tcp.TCPForward ? `TCP ${tcp.TCPForward}` : "another Serve handler");
+  const tcp = config.TCP ?? {};
+  const off = (port: number) => `tailscale serve --${tcp[port]?.HTTP ? "http" : "https"}=${port} off`;
+  const mappings = new Map<number, ServeMapping>();
+  for (const [key, entry] of Object.entries(tcp)) {
+    const port = Number(key);
+    mappings.set(
+      port,
+      entry.TCPForward
+        ? { target: `TCP ${entry.TCPForward}`, remove: `tailscale serve --tcp=${port} off` }
+        : { target: "another Serve handler", remove: off(port) },
+    );
   }
   for (const [host, web] of Object.entries(config.Web ?? {})) {
     const port = Number(host.slice(host.lastIndexOf(":") + 1));
-    targets.set(port, web.Handlers?.["/"]?.Proxy ?? "another Serve handler");
+    mappings.set(port, { target: web.Handlers?.["/"]?.Proxy ?? "another Serve handler", remove: off(port) });
   }
   for (const session of Object.values(config.Foreground ?? {})) {
     for (const port of Object.keys(session.TCP ?? {})) {
-      targets.set(Number(port), "a foreground tailscale serve session");
+      mappings.set(Number(port), { target: "a foreground tailscale serve session", remove: null });
     }
   }
-  return targets;
+  return mappings;
 }
 
 /** Maps an HTTPS port to a target, or removes it with "off", then checks Serve took it. */
@@ -116,7 +133,7 @@ export async function serve(machine: Machine, port: number, target: string): Pro
     machine,
     off ? ["serve", "--yes", `--https=${port}`, "off"] : ["serve", "--bg", "--yes", `--https=${port}`, target],
   );
-  const now = (await serveTargets(machine)).get(port);
+  const now = (await serveTargets(machine)).get(port)?.target;
   if (off ? now !== undefined : now !== target) {
     throw failure(
       `Tailscale didn't ${off ? "stop sharing" : "share"} port ${port} on ${machine.name}: \`tailscale serve status\` doesn't show the change. Try again.`,

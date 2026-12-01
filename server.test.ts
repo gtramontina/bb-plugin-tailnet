@@ -407,6 +407,23 @@ describe("bb tailnet shares", () => {
     );
   });
 
+  it("says how to remove each mapping Tailnet doesn't manage", async () => {
+    const bb = await load();
+    bb.server.web.set(8080, "http://127.0.0.1:8080");
+    bb.server.web.set(8081, "http://127.0.0.1:8081");
+    bb.server.http.add(8081);
+    bb.server.tcpForwards.set(2222, "127.0.0.1:22");
+
+    const { body } = await bb.json(["shares"]);
+
+    expect(Object.fromEntries(body.machines[0].shares.map((s: { port: number; remove: string }) => [s.port, s.remove]))).toEqual({
+      2222: "tailscale serve --tcp=2222 off",
+      8080: "tailscale serve --https=8080 off",
+      8081: "tailscale serve --http=8081 off",
+      38886: "bb tailscale teardown",
+    });
+  });
+
   it("words a machine's problem without repeating its name", async () => {
     const bb = await load();
     bb.laptop.backendState = "Stopped";
@@ -436,6 +453,7 @@ describe("bb tailnet shares", () => {
         target: "http://127.0.0.1:38886",
         owner: "bb",
         thread: null,
+        remove: "bb tailscale teardown",
       },
     ]);
   });

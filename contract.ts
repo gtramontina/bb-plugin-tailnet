@@ -34,6 +34,8 @@ const sharedPortSchema = z.object({
   owner: z.enum(["tailnet", "bb", "outside"]),
   /** The thread that owns one of Tailnet's shares; null for anything else. */
   thread: z.object({ id: z.string(), title: z.string() }).nullable(),
+  /** The command that removes the mapping by hand; null when there is none. */
+  remove: z.string().nullable(),
 });
 
 export type SharedPort = z.infer<typeof sharedPortSchema>;
@@ -41,7 +43,7 @@ export type SharedPort = z.infer<typeof sharedPortSchema>;
 const machineSharesSchema = z.object({
   hostId: z.string(),
   machine: z.string(),
-  /** What keeps Tailscale from sharing there ("offline" included); null when it is ready. */
+  /** What keeps Tailscale from sharing there (OFFLINE included); null when it is ready. */
   problem: z.string().nullable(),
   shares: z.array(sharedPortSchema),
 });

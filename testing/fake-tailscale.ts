@@ -36,6 +36,8 @@ export class FakeTailscale {
     ]),
   );
   readonly tcpForwards = new Map<number, string>();
+  /** Web ports served over plain HTTP (`tailscale serve --http`) rather than HTTPS. */
+  readonly http = new Set<number>();
   /** Ports something listens on. */
   readonly listening = new Set<number>();
   /** Every `tailscale serve` call that changes the config. */
@@ -94,7 +96,7 @@ export class FakeTailscale {
     const web: Record<string, object> = {};
     for (const [port, target] of this.tcpForwards) tcp[port] = { TCPForward: target };
     for (const [port, proxy] of this.web) {
-      tcp[port] = { HTTPS: true };
+      tcp[port] = this.http.has(port) ? { HTTP: true } : { HTTPS: true };
       web[`${this.dnsName}:${port}`] = { Handlers: { "/": { Proxy: proxy } } };
     }
     return { TCP: tcp, Web: web };

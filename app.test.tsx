@@ -17,10 +17,10 @@ const machines: MachineShares[] = [
     machine: "devbox",
     problem: null,
     shares: [
-      { url: `https://${DNS}:3070`, port: 3070, target: "http://127.0.0.1:3071", owner: "outside", thread: null },
-      { url: `https://${DNS}:4000`, port: 4000, target: "http://localhost:4000", owner: "tailnet", thread: null },
-      { url: `https://${DNS}:5340`, port: 5340, target: "http://localhost:5340", owner: "tailnet", thread: { id: "thr_1", title: "Fix login" } },
-      { url: `https://${DNS}:38886`, port: 38886, target: "http://127.0.0.1:38886", owner: "bb", thread: null },
+      { url: `https://${DNS}:3070`, port: 3070, target: "http://127.0.0.1:3071", owner: "outside", thread: null, remove: "tailscale serve --https=3070 off" },
+      { url: `https://${DNS}:4000`, port: 4000, target: "http://localhost:4000", owner: "tailnet", thread: null, remove: "tailscale serve --https=4000 off" },
+      { url: `https://${DNS}:5340`, port: 5340, target: "http://localhost:5340", owner: "tailnet", thread: { id: "thr_1", title: "Fix login" }, remove: "tailscale serve --https=5340 off" },
+      { url: `https://${DNS}:38886`, port: 38886, target: "http://127.0.0.1:38886", owner: "bb", thread: null, remove: "bb tailscale teardown" },
     ],
   },
   { hostId: "host-mini", machine: "mini", problem: null, shares: [] },
@@ -111,9 +111,9 @@ describe("Settings section", () => {
     finish();
 
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Stopped sharing :4000 on devbox"));
-    expect(document.activeElement).toBe(slot.getByRole("button", { name: "Stop sharing :5340 on devbox" }));
-
     const stop5340 = slot.getByRole("button", { name: "Stop sharing :5340 on devbox" });
+    expect(document.activeElement).toBe(stop5340);
+
     fireEvent.click(stop5340);
     await waitFor(() => expect(stop5340.textContent).toBe("Stopping…"));
     finish();

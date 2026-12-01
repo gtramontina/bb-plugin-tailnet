@@ -127,7 +127,7 @@ export function createShares(bb: BbPluginApi) {
     }
     if (share.dnsName !== (await dnsName(m))) throw otherAccount(m, share);
     // Only remove the mapping while it is still the one Tailnet made.
-    if ((await serveTargets(m)).get(port) === share.target) await serve(m, port, "off");
+    if ((await serveTargets(m)).get(port)?.target === share.target) await serve(m, port, "off");
     await forget(hostId, port);
     return { machine: m.name, port };
   }
@@ -151,7 +151,7 @@ export function createShares(bb: BbPluginApi) {
           client.call("listening", { port }, { hostId }),
         ]);
         if (share !== null && share.dnsName !== dns) throw otherAccount(m, share);
-        const current = targets.get(port);
+        const current = targets.get(port)?.target;
         // The existing mapping, or the one to create: `localhost` reaches a server on 127.0.0.1 or ::1.
         const target = current ?? `http://localhost:${port}`;
         const owner = await ownerOf(hostId, target, share ?? undefined);
@@ -167,7 +167,7 @@ export function createShares(bb: BbPluginApi) {
             await serve(m, port, target);
           } catch (error) {
             // Drop the record unless the mapping made it into Serve after all (or Serve can't say).
-            const applied = await serveTargets(m).then((now) => now.get(port) === target, () => true);
+            const applied = await serveTargets(m).then((now) => now.get(port)?.target === target, () => true);
             if (!applied) await forget(hostId, port);
             throw error;
           }
@@ -213,7 +213,7 @@ export function createShares(bb: BbPluginApi) {
             const dns = await dnsName(m);
             const targets = [...(await reading)].sort(([a], [b]) => a - b);
             const rows = await Promise.all(
-              targets.map(async ([port, target]) => {
+              targets.map(async ([port, { target, remove }]) => {
                 const share = shares.find((s) => s.hostId === host.id && s.dnsName === dns && s.port === port);
                 const owner = await ownerOf(host.id, target, share);
                 const threadId = owner === "tailnet" ? (share?.threadId ?? null) : null;
@@ -223,6 +223,7 @@ export function createShares(bb: BbPluginApi) {
                   target,
                   owner,
                   thread: threadId === null ? null : { id: threadId, title: await threadTitle(threadId) },
+                  remove: owner === "bb" ? "bb tailscale teardown" : remove,
                 };
               }),
             );
@@ -257,7 +258,7 @@ export function createShares(bb: BbPluginApi) {
               const [{ dnsName: dns, problem }, targets] = await Promise.all([readiness(m), serveTargets(m)]);
               for (const share of mine) {
                 if (share.dnsName !== dns) continue;
-                if (targets.get(share.port) === share.target) {
+                if (targets.get(share.port)?.target === share.target) {
                   if (share.threadId !== null && (await threadGone(share.threadId))) {
                     await serve(m, share.port, "off");
                     await forget(hostId, share.port);
