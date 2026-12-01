@@ -1,165 +1,85 @@
-# bb-plugin-tailnet
+# Tailnet
 
-A BB plugin that keeps a todo list. It shows every surface a plugin can own:
+**Tailnet lets bb agents share the dev servers they start on your Tailscale
+tailnet: `localhost:3000` becomes `https://<machine>.<tailnet>.ts.net:3000`,
+and the agent hands you the link.** Open it from your phone or any other
+device on your tailnet. Each share belongs to the thread that made it and goes
+away when the thread is archived or deleted.
 
-- `server.ts` — the backend: a todo store in `bb.storage.kv`, RPC methods
-  for the page, a `bb tailnet` CLI command, a setting, and a realtime signal
-  that keeps every open page current.
-- `app.tsx` — the frontend: an **Example todos** page in the left sidebar
-  (`app.slots.navPanel`) built from the vendored components.
-- `skills/example-todos/SKILL.md` — a skill that tells agents how to keep the list
-  with `bb tailnet`. BB imports it into agent threads automatically.
-- `PLUGIN_OVERVIEW.md` — the store listing text: a longer version of
-  `bb.description` that the plugin detail page shows under it. See
-  [Store listing](#store-listing).
+It replaces `bb connect expose` (getbb.app links) for people who reach bb over
+Tailscale. Shares are HTTPS and reachable only from your tailnet: never public,
+never plain HTTP.
 
-Try it: install the plugin, open **Example todos** in the sidebar, then run
-`bb tailnet add "Ship it"` in a terminal. The page updates at once.
+## Requirements
 
-## UI components
-
-`components/ui/` is vendored source you own (the shadcn model): edit the
-files freely — they never update out from under you. Add more from the BB
-component registry (the full shadcn set, version-matched to your BB install
-via the pinned ref in `components.json`):
-
-```
-npx shadcn add @bb/select @bb/table
-```
-
-Run `npm install` once before `bb plugin build` — the vendored components'
-npm deps bundle into your dist. React, and BB-shimmed packages like the
-radix portal primitives and `sonner` (`import { toast } from "sonner"`
-reaches BB's own toaster), are provided by the BB app at runtime and never
-bundled. Every shimmed package is declared in `devDependencies` at the
-host's version so those imports typecheck; keep them there (never in
-`dependencies`, which would bundle a second copy), and `bb plugin types`
-repins declared packages alongside the SDK; unused packages may be removed. Ship `dist/` (npm tarball or committed for
-git installs) so people installing your plugin never need npm.
-
-## Manifest
-
-`package.json` is the plugin manifest. Notable fields:
-
-- `bb.server` — backend entry (required).
-- `bb.app` — frontend entry. Delete it, `app.tsx`, `components/`,
-  `hooks/`, and `lib/` for a headless plugin.
-- `bb.skills` — skill roots; omitted here, so BB reads `skills/`. Each
-  directory with a `SKILL.md` is one skill, named after the directory.
-- `bb.name` and `bb.description` — required human-facing identity.
-- `keywords` and `bbMarketplace` — the public marketplace listing; see
-  [Publish](#publish). BB ignores both when it loads the plugin.
-- `bb.branding` — required; declare `icon` as a BB icon name or a
-  plugin-relative compact SVG, or declare `logo.light` (with optional
-  `logo.dark`). Logo assets must be relative `.svg`, `.png`, or
-  `.webp` files.
-- `engines.bb` — supported bb app version range.
-- `engines.bbPluginSdk` — the lowest plugin SDK you need (scaffold:
-  `>=0.6.205`). BB reads this as a floor, not a ceiling: a later
-  SDK in the same major still loads your plugin.
-- `dependencies` — every package your source imports that BB does not provide.
-  `bb plugin build` inlines them into `dist/`, and git installs resolve this
-  list alone, so a build-required package here rather than in
-  `devDependencies` is what keeps your plugin installable. `devDependencies`
-  is for types and tooling only (BB shims React, the portal primitives, and
-  `@get-bb/plugin-sdk` at runtime — never bundle them).
-
-Run `bb plugin build` before publishing git/npm installs. It writes
-`dist/server.js` + `server.meta.json` and `app.js` / `app.css` /
-`app.meta.json`. Each `*.meta.json` stamps SDK major/version,
-`artifactFormatVersion`, `pluginId`, `pluginVersion`, and
-`builtWith` so managed installs can verify the artifacts. `app.meta.json`
-also lists `runtimeSlots`, the shimmed host modules the bundle imports.
-
-## Store listing
-
-Two texts describe the plugin in the store. `bb.description` in package.json
-is the one-sentence hook on every browse card and the lead paragraph on the
-detail page; keep it under about 140 characters. `PLUGIN_OVERVIEW.md` is the
-same claim at length, shown in an Overview section under that paragraph.
-Rewrite the scaffold's copy for your plugin, and update it whenever
-`bb.description` changes, so the two never disagree.
-
-The public marketplace reads this file from your release. Keep it under 4000
-characters (aim for 700 to 1800) and use headings, paragraphs, emphasis, code,
-blockquotes, lists, thematic breaks, and absolute https links only — raw HTML,
-images, tables, footnotes, and task lists are rejected. Do not open with a
-`#` title or repeat `bb.description` verbatim; the page shows both
-directly above.
-
-## Publish
-
-Listing on the public marketplace is self-service, and listings are not
-reviewed by BB:
-
-1. Set `bbMarketplace.category` in package.json to a marketplace category
-   (`bb plugin publish --check` lists them). It is optional but
-   recommended: without one, people browsing by category miss the plugin.
-   Optionally add
-   `secondaryCategories` (up to 3) and `screenshots` (up to 6 relative
-   PNG, JPEG, or WebP paths, at least 1200 px wide and at most 2 MiB each).
-   Other `keywords` become search tags.
-2. Run `bb plugin publish --check`. It checks everything the marketplace
-   checks and prints the exact next steps. It never pushes or publishes.
-3. GitHub: give the public repository the `bb-plugin` topic, then push a
-   release tag such as `v0.1.0` (the `v` is required). npm: keep
-   `bb-plugin` in `keywords` and run `npm publish`.
-
-The listing appears within about 30 minutes. To update it, release a new
-version the same way.
+- bb 0.50 or newer.
+- Tailscale 1.70 or newer on every machine whose servers you share, signed in,
+  with **MagicDNS** and **HTTPS certificates** turned on in your tailnet's
+  [DNS settings](https://login.tailscale.com/admin/dns).
+- macOS or Linux. Windows should work but is untested; see
+  [Windows: needs confirmation](https://github.com/gtramontina/bb-plugin-tailnet/issues/1).
+- Linux: Tailscale only lets root or its operator user change Serve. Run
+  `sudo tailscale set --operator=$USER` once.
 
 ## Install
 
-From this directory (`bb plugin new` already ran the install; a fresh clone
-needs it):
-
+```sh
+bb plugin install https://github.com/gtramontina/bb-plugin-tailnet
 ```
+
+To reach bb itself over Tailscale, use bb's official Tailscale plugin; Tailnet
+only shares your dev servers. If you don't use getbb.app, disable bb Connect so
+agents don't get two sets of sharing instructions:
+
+```sh
+bb plugin disable connect
+```
+
+## Use
+
+Agents share the servers they start without being asked, through the bundled
+`tailnet-share-links` skill. You can also run the commands yourself:
+
+| Command | Does |
+|---|---|
+| `bb tailnet expose <port>` | Shares the port on the thread's machine and prints its URL |
+| `bb tailnet unexpose <port>` | Stops a share Tailnet created |
+| `bb tailnet unexpose --all` | Stops every share Tailnet created, on every machine |
+| `bb tailnet shares` | Lists what Tailscale Serve shares on every machine |
+
+Every command takes `--json`. Settings › Tailnet shows the same list, with a
+**Stop** button on the shares Tailnet made.
+
+Tailnet only touches what it created. It refuses a port Tailscale Serve
+already uses for something else, such as bb's own address or a mapping you
+made by hand, and leaves those alone.
+
+Shares survive bb restarts. Before you uninstall Tailnet, stop its shares:
+
+```sh
+bb tailnet unexpose --all
+```
+
+## Troubleshooting
+
+- **The link doesn't open on the Mac that runs the server.** macOS's firewall
+  blocks it when it blocks incoming connections for Tailscale's network
+  extension, either in "Block all incoming connections" mode or through a
+  "Block incoming connections" rule for the extension. Other devices are
+  unaffected. Allow the extension in System Settings › Network › Firewall ›
+  Options, or open the link from another device.
+- **A command fails.** Its message says how to fix Tailscale: install it,
+  start it, sign in, turn on MagicDNS or HTTPS certificates, or update it.
+
+## Develop
+
+```sh
 npm install
-bb plugin install .
+npm test            # vitest: CLI, events and RPC over a fake Tailscale
+npm run typecheck
+bb plugin install . # then `bb plugin dev` to rebuild and reload on save
 ```
 
-After editing sources, reload:
-
-```
-bb plugin reload tailnet
-```
-
-Or let `bb plugin dev` rebuild and reload on every save.
-
-## Configure
-
-```
-bb plugin config tailnet
-bb plugin config tailnet set showDone false
-bb plugin reload tailnet
-```
-
-## Types & API reference
-
-The plugin API ships as the npm package `@get-bb/plugin-sdk`, pinned to an
-exact version in `devDependencies` (`0.6.205` — the SDK of the BB
-that scaffolded this plugin). After `npm install`, the full surface is on disk
-at:
-
-```
-node_modules/@get-bb/plugin-sdk/bundled-types/bb-plugin-sdk.d.ts      # backend
-node_modules/@get-bb/plugin-sdk/bundled-types/bb-plugin-sdk-app.d.ts  # frontend
-```
-
-Your editor and `tsc` resolve `@get-bb/plugin-sdk` there through ordinary node
-resolution — no path mapping. These are readable declarations: open them for an
-exact signature.
-
-The SDK surface grows with every BB release, so the pin has to track the BB you
-actually run:
-
-```
-bb plugin types          # sync this plugin's SDK surface to the running BB
-bb plugin types --check  # CI: fail when it does not match
-```
-
-Ask BB to write plugins for you: the `bb-plugin-authoring` skill documents
-the whole surface with examples.
-
-Confused by the API, or need something the types don't explain? Clone the BB
-repo and read the source: <https://github.com/get-bb/bb>.
+Tests never run real Tailscale: `testing/fake-tailscale.ts` keeps an in-memory
+Serve config built from real, anonymised `tailscale status --json` and
+`tailscale serve status --json` output. `docs/SPEC.md` is the design.

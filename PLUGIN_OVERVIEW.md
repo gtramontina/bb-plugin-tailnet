@@ -10,6 +10,8 @@ on your tailnet.
   what is shared on every machine.
 - A skill that tells agents to share the servers they start and hand you the
   link without being asked.
+- A Settings section that lists what Tailscale Serve shares on every machine,
+  with a Stop button on the shares Tailnet made.
 - Cleanup: a share belongs to the thread that made it and goes away when the
   thread is archived or deleted.
 
