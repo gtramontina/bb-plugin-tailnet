@@ -20,6 +20,10 @@ the source of truth: read it first, and ask the user before deviating from it.
   --json` output, with names anonymised. Tests never run real Tailscale.
 - **Real Tailscale changes** (`tailscale serve …` writes) only during the
   manual check, with the user.
+- **Reload after every build.** A build replaces the app's chunks, and the
+  copy bb already loaded still points at the old ones ("plugin tailnet
+  crashed", a 404 on `chunks/…`). Run `bb plugin reload tailnet` after every
+  `bb plugin build`, before any live check.
 - The scaffold's example todo list and `example-todos` skill are placeholders:
   replace them.
 

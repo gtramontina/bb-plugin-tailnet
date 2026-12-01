@@ -107,13 +107,15 @@ One section on the plugin's Settings page (`app.slots.settingsSection`):
 - **Shared ports list,** live from `tailscale serve status --json` on every
   machine, joined with the plugin's records. Each row: clickable URL, machine,
   port, and the owning thread as a link with its title
-  (`useBbNavigate().toThread(id)`).
+  (`useBbNavigate().experimental_threadHref(id)`, a real link: a click opens
+  the thread, Cmd-click opens it in a split).
   - bb's own mapping is labelled "bb" and is read-only.
   - Mappings the plugin didn't create are labelled "added outside bb" and are
     read-only.
   - Only the plugin's own shares get a **Stop** button (same code as
     `unexpose`).
-  - An offline machine shows one line instead of its shares.
+  - An offline machine, or one where Tailscale isn't ready, shows one line
+    instead of its shares: "offline", or what to fix.
 - No setup button and no getbb.app button.
 
 ## 6. Platforms and Tailscale facts
