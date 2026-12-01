@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { loadPluginApp, renderSlot, type PluginRpcTestHandlers } from "@get-bb/plugin-sdk/testing/app";
 import { OFFLINE, READY, rpcContract, type MachineShares } from "./contract.js";
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const DNS = "devbox.tail1234.ts.net";
 const HTTPS_OFF =
@@ -15,6 +15,7 @@ const machines: MachineShares[] = [
   {
     hostId: "host-server",
     machine: "devbox",
+    status: "ready",
     problem: null,
     shares: [
       { url: `https://${DNS}:3070`, port: 3070, target: "http://127.0.0.1:3071", owner: "outside", thread: null, remove: "tailscale serve --https=3070 off" },
@@ -23,9 +24,9 @@ const machines: MachineShares[] = [
       { url: `https://${DNS}:38886`, port: 38886, target: "http://127.0.0.1:38886", owner: "bb", thread: null, remove: "bb tailscale teardown" },
     ],
   },
-  { hostId: "host-mini", machine: "mini", problem: null, shares: [] },
-  { hostId: "host-laptop", machine: "laptop", problem: OFFLINE, shares: [] },
-  { hostId: "host-pi", machine: "pi", problem: HTTPS_OFF, shares: [] },
+  { hostId: "host-mini", machine: "mini", status: "ready", problem: null, shares: [] },
+  { hostId: "host-laptop", machine: "laptop", status: "offline", problem: OFFLINE, shares: [] },
+  { hostId: "host-pi", machine: "pi", status: "problem", problem: HTTPS_OFF, shares: [] },
 ];
 
 const app = await loadPluginApp(() => import("./app.js"));
@@ -113,6 +114,7 @@ describe("Settings section", () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Stopped sharing :4000 on devbox"));
     const stop5340 = slot.getByRole("button", { name: "Stop sharing :5340 on devbox" });
     expect(document.activeElement).toBe(stop5340);
+    expect(slot.queryByText(":4000")).toBeNull(); // gone at once, not back to "Stop" until the refresh
 
     fireEvent.click(stop5340);
     await waitFor(() => expect(stop5340.textContent).toBe("Stopping…"));
@@ -124,25 +126,34 @@ describe("Settings section", () => {
   it("says why a share couldn't be stopped", async () => {
     const slot = render({
       stop: () => {
-        throw new Error("Tailscale isn't running on this machine (Stopped). Start it, then try again.");
+        throw new Error("Tailscale isn't running on devbox (Stopped). Start it, then try again.");
       },
     });
 
-    fireEvent.click(await slot.findByRole("button", { name: "Stop sharing :5340 on devbox" }));
+    const stop = await slot.findByRole("button", { name: "Stop sharing :5340 on devbox" });
+    stop.focus();
+    fireEvent.click(stop);
 
     expect((await slot.findByRole("alert")).textContent).toBe(
-      "Tailscale isn't running on this machine (Stopped). Start it, then try again.",
+      "Tailscale isn't running on devbox (Stopped). Start it, then try again.",
     );
+    expect(document.activeElement).toBe(stop);
   });
 
-  it("says why the list couldn't load", async () => {
+  it("says why the list couldn't load, and tries again", async () => {
+    let fail = true;
     const slot = render({
       shares: () => {
-        throw new Error("bb doesn't know the server's machine yet");
+        if (fail) throw new Error("bb doesn't know the server's machine yet");
+        return { machines };
       },
     });
 
     expect((await slot.findByRole("alert")).textContent).toContain("Couldn't list shares:");
+    fail = false;
+    fireEvent.click(slot.getByRole("button", { name: "Try again" }));
+
+    expect(await slot.findByRole("heading", { name: "devbox" })).toBeTruthy();
   });
 
   it("keeps the list and says so when a refresh fails", async () => {

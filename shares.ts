@@ -204,7 +204,7 @@ export function createShares(bb: BbPluginApi) {
       return Promise.all(
         hosts.map(async (host) => {
           const base = { hostId: host.id, machine: host.name };
-          if (host.status !== "connected") return { ...base, problem: OFFLINE, shares: [] };
+          if (host.status !== "connected") return { ...base, status: "offline", problem: OFFLINE, shares: [] };
           try {
             // Listed under the machine's name, so its messages needn't repeat it.
             const m = { ...machine(host), name: "this machine" };
@@ -227,9 +227,9 @@ export function createShares(bb: BbPluginApi) {
                 };
               }),
             );
-            return { ...base, problem: null, shares: rows };
+            return { ...base, status: "ready", problem: null, shares: rows };
           } catch (error) {
-            return { ...base, problem: messageOf(error), shares: [] };
+            return { ...base, status: "problem", problem: messageOf(error), shares: [] };
           }
         }),
       );

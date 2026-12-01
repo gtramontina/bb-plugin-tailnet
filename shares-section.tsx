@@ -2,6 +2,7 @@
 // shares Tailnet made, each with a Stop button; the mappings it doesn't
 // manage fold into one line. The rows are the ones `bb tailnet shares` prints;
 // Stop runs the same code as `bb tailnet unexpose`.
+import { useState } from "react";
 import { toast } from "sonner";
 import {
   UrlLink,
@@ -15,12 +16,10 @@ import { Button } from "./components/ui/button.js";
 import { CopyIconButton, useCopiedFeedback } from "./components/ui/copy-button.js";
 import { Icon } from "./components/ui/icon.js";
 import { SettingsList, SettingsListMessage } from "./components/ui/settings-section.js";
-import { OFFLINE, READY, ownerLabel, rpcContract, type MachineShares, type SharedPort } from "./contract.js";
+import { READY, ownerLabel, rpcContract, type MachineShares, type SharedPort } from "./contract.js";
 import { cn } from "./lib/utils.js";
 
-const LINK = "underline decoration-border underline-offset-2 hover:decoration-current";
-/** Grows a small control's hit area to at least 44px without changing how it looks. */
-const HIT_44 = "relative after:absolute after:content-['']";
+const LINK = "underline decoration-muted-foreground underline-offset-2 hover:decoration-current";
 
 export function SharesSection() {
   const { data, error, refetch, isFetching } = experimental_useRpcQuery({
@@ -28,12 +27,18 @@ export function SharesSection() {
     method: "shares",
     input: null,
   });
+  const refresh = () => void (isFetching || refetch());
   if (data === undefined) {
     return (
       <SettingsList>
         <SettingsListMessage tone={error ? "error" : "muted"}>
           {error ? `Couldn't list shares: ${error.message}` : "Loading shares…"}
         </SettingsListMessage>
+        {error ? (
+          <Button variant="outline" size="sm" onClick={refresh}>
+            Try again
+          </Button>
+        ) : null}
       </SettingsList>
     );
   }
@@ -43,7 +48,7 @@ export function SharesSection() {
       {error ? <SettingsListMessage tone="error">Couldn't refresh: {error.message}</SettingsListMessage> : null}
       <SettingsList label="Shared ports">
         {data.machines.map((machine) => (
-          <Machine key={machine.hostId} {...machine} refresh={() => void refetch()} refreshing={isFetching} />
+          <Machine key={machine.hostId} {...machine} refresh={refresh} refreshing={isFetching} />
         ))}
       </SettingsList>
     </div>
@@ -53,12 +58,12 @@ export function SharesSection() {
 function Machine({
   hostId,
   machine,
+  status,
   problem,
   shares,
   refresh,
   refreshing,
 }: MachineShares & { refresh: () => void; refreshing: boolean }) {
-  const quiet = problem === null || problem === OFFLINE;
   const ours = shares.filter((share) => share.owner === "tailnet");
   const others = shares.filter((share) => share.owner !== "tailnet");
   return (
@@ -69,7 +74,7 @@ function Machine({
             aria-hidden="true"
             className={cn(
               "size-2 shrink-0 rounded-full",
-              problem === null ? "bg-success" : problem === OFFLINE ? "bg-muted-foreground/50" : "bg-warning",
+              status === "ready" ? "bg-success" : status === "offline" ? "bg-muted-foreground/50" : "bg-warning",
             )}
           />
           <h4 tabIndex={-1} className="min-w-0 truncate rounded-sm text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -79,18 +84,18 @@ function Machine({
             variant="ghost"
             size="icon"
             aria-label={`Refresh ${machine}`}
-            disabled={refreshing}
+            aria-disabled={refreshing}
             onClick={refresh}
-            className={cn("ml-auto size-7 shrink-0 text-muted-foreground after:-inset-2", HIT_44)}
+            className="ml-auto size-7 shrink-0 text-muted-foreground"
           >
-            <Icon name="RotateCcw" className="size-3.5" />
+            <Icon name="RotateCcw" className={cn("size-3.5", refreshing && "animate-spin [animation-direction:reverse]")} />
           </Button>
         </div>
-        <p className={quiet ? "text-xs text-muted-foreground" : "text-sm text-foreground"}>
+        <p className={status === "problem" ? "text-sm text-foreground" : "text-xs text-muted-foreground"}>
           {problem === null ? READY : withLinks(problem)}
         </p>
       </div>
-      {problem === null && ours.length === 0 ? (
+      {status === "ready" && ours.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nothing shared on {machine} yet</p>
       ) : null}
       {ours.length > 0 ? (
@@ -100,7 +105,7 @@ function Machine({
           ))}
         </div>
       ) : null}
-      {others.length > 0 ? <OtherMappings others={others} more={ours.length > 0} /> : null}
+      {others.length > 0 ? <OtherMappings others={others} afterShares={ours.length > 0} /> : null}
     </div>
   );
 }
@@ -108,20 +113,26 @@ function Machine({
 function ShareRow({ hostId, machine, share }: { hostId: string; machine: string; share: SharedPort }) {
   const navigate = useBbNavigate();
   const stop = experimental_useRpcMutation({ contract: rpcContract, method: "stop" });
+  const [stopped, setStopped] = useState(false);
   const { copied, markCopied } = useCopiedFeedback();
   const threadTitle = experimental_useThreadTitleDisplayText(share.thread?.title ?? "");
   async function onStop(button: HTMLButtonElement) {
+    if (stop.isPending) return;
+    // Where focus goes once the row is gone: the next row's Stop, the previous one's, or the machine.
+    const group = button.closest("[data-machine]");
+    const stops = Array.from(group?.querySelectorAll<HTMLElement>("[data-stop]") ?? []);
+    const at = stops.indexOf(button);
+    const next = stops[at + 1] ?? stops[at - 1] ?? group?.querySelector<HTMLElement>("h4");
     try {
       await stop.mutate({ hostId, port: share.port });
     } catch {
-      return; // the error shows on the row
+      return; // the error shows on the row, and focus stays on Stop
     }
     toast.success(`Stopped sharing :${share.port} on ${machine}`);
-    // The row is about to go: focus the next one's Stop, or the machine.
-    const group = button.closest("[data-machine]");
-    const stops = Array.from(group?.querySelectorAll<HTMLElement>("[data-stop]") ?? []);
-    (stops[stops.indexOf(button) + 1] ?? group?.querySelector<HTMLElement>("h4"))?.focus();
+    setStopped(true); // gone now, not when the list refreshes
+    next?.focus();
   }
+  if (stopped) return null;
   return (
     <div role="listitem" className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 py-2 first:pt-0 last:pb-0">
       <div className="min-w-0 space-y-0.5">
@@ -133,8 +144,12 @@ function ShareRow({ hostId, machine, share }: { hostId: string; machine: string;
           <CopyIconButton
             label={`Copy ${share.url}`}
             copied={copied}
-            onCopy={() => void experimental_copyToClipboard({ text: share.url }).then((ok) => ok && markCopied())}
-            className={cn("shrink-0 rounded-md hover:bg-state-hover after:-inset-3", HIT_44)}
+            onCopy={() =>
+              void experimental_copyToClipboard({ text: share.url }).then((ok) =>
+                ok ? markCopied() : toast.error("Couldn't copy the URL"),
+              )
+            }
+            className="shrink-0 rounded-md hover:bg-state-hover"
           />
         </div>
         <p className="text-xs text-muted-foreground">
@@ -163,24 +178,30 @@ function ShareRow({ hostId, machine, share }: { hostId: string; machine: string;
         variant="outline"
         size="sm"
         data-stop=""
-        disabled={stop.isPending}
-        aria-label={`Stop sharing :${share.port} on ${machine}`}
+        aria-disabled={stop.isPending}
         onClick={(event) => void onStop(event.currentTarget)}
-        className={cn("after:-inset-1.5", HIT_44)}
+        // A 44px hit area on phones without changing how the button looks.
+        className="relative after:absolute after:-inset-1.5 after:content-['']"
       >
-        {stop.isPending ? "Stopping…" : "Stop"}
+        {stop.isPending ? (
+          "Stopping…"
+        ) : (
+          <>
+            Stop <span className="sr-only">sharing :{share.port} on {machine}</span>
+          </>
+        )}
       </Button>
     </div>
   );
 }
 
-function OtherMappings({ others, more }: { others: SharedPort[]; more: boolean }) {
+function OtherMappings({ others, afterShares }: { others: SharedPort[]; afterShares: boolean }) {
   return (
     <details className="group text-xs">
       <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&::-webkit-details-marker]:hidden">
         <Icon name="ChevronRight" className="size-3 transition-transform group-open:rotate-90" />
         <span>
-          {others.length} {more ? "more " : ""}
+          {others.length} {afterShares ? "more " : ""}
           {others.length === 1 ? "mapping" : "mappings"} Tailnet doesn't manage
         </span>
       </summary>

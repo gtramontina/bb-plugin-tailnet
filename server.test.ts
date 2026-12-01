@@ -442,6 +442,7 @@ describe("bb tailnet shares", () => {
     expect(body.machines[1]).toEqual({
       hostId: LAPTOP,
       machine: "laptop",
+      status: "problem",
       problem:
         "HTTPS certificates are off in your tailnet. Turn on HTTPS certificates at https://login.tailscale.com/admin/dns, then try again.",
       shares: [],

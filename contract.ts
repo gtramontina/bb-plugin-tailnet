@@ -43,7 +43,8 @@ export type SharedPort = z.infer<typeof sharedPortSchema>;
 const machineSharesSchema = z.object({
   hostId: z.string(),
   machine: z.string(),
-  /** What keeps Tailscale from sharing there (OFFLINE included); null when it is ready. */
+  status: z.enum(["ready", "problem", "offline"]),
+  /** What keeps Tailscale from sharing there (OFFLINE when offline); null when it is ready. */
   problem: z.string().nullable(),
   shares: z.array(sharedPortSchema),
 });
