@@ -138,10 +138,14 @@ One section on the plugin's Settings page (`app.slots.settingsSection`):
     root, use 'sudo tailscale set --operator=$USER' once."
   - Windows: no admin needed, but only the user who controls Tailscale can
     change it ("already in use", "running in server mode").
-- **macOS firewall:** with the firewall in "Block all incoming connections"
-  mode, a Mac can't open its own shares: connections from a Mac to its own LAN
-  or Tailscale address count as incoming, so the firewall kills them (loopback
-  is exempt). On the user's Mac (devbox), verify shares from the user's phone.
+- **macOS firewall:** a Mac can't open its own shares when its firewall blocks
+  incoming connections for Tailscale's network extension, either in "Block all
+  incoming connections" mode or through a per-app "Block incoming connections"
+  rule for the extension. Other devices are unaffected. Fix: allow the
+  extension in System Settings › Network › Firewall › Options, or run `sudo
+  /usr/libexec/ApplicationFirewall/socketfilterfw --unblockapp
+  /Library/SystemExtensions/<uuid>/io.tailscale.ipn.macsys.network-extension.systemextension`.
+  The user's Mac (devbox) now allows it, so shares can be checked from it.
 
 ## 7. Out of scope
 
@@ -174,9 +178,9 @@ the skill, the Connect notice.
 **Milestone 2: Settings section and release prep.** The Settings section; README
 (what and why, requirements, Windows caveat, "use bb's official Tailscale
 plugin to reach bb", "disable connect if you don't use getbb.app", "run
-`unexpose --all` before uninstalling", "a Mac whose firewall blocks all
-incoming connections can't open its own shares; open them from another
-device"); GitHub Actions CI (type check and tests
+`unexpose --all` before uninstalling", "a Mac whose firewall blocks incoming
+connections for Tailscale's network extension can't open its own shares;
+allow the extension, or open them from another device"); GitHub Actions CI (type check and tests
 on Linux); the Windows issue.
 
 **After each milestone:** `/simplify`, then `/code-review` (spec = this file),
