@@ -24,7 +24,7 @@
     "name": "Tailnet",
     "description": "Share the dev servers your agents start on your Tailscale tailnet.",
     "branding": {
-      "icon": "Globe"
+      "icon": "./icons/waypoints.svg"
     },
     "server": "./server.ts",
     "app": "./app.tsx",
