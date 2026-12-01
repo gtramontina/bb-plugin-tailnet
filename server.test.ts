@@ -275,6 +275,19 @@ describe("bb tailnet expose", () => {
     expect(bb.server.web.has(3000)).toBe(false);
   });
 
+  it("forgets a share Tailscale refused, so a mapping made by hand later stays out of its hands", async () => {
+    const bb = await load();
+    bb.server.writeError = "sending serve config: Access denied: serve config denied";
+    await bb.cli(["expose", "3000"]);
+    bb.server.writeError = null;
+    bb.server.web.set(3000, "http://127.0.0.1:3000"); // the user shares it by hand
+
+    const result = await bb.cli(["unexpose", "3000"]);
+
+    expect(result.stderr).toContain("Tailnet isn't sharing port 3000");
+    expect(bb.server.web.has(3000)).toBe(true);
+  });
+
   it("fails when Tailscale exits 0 without writing the mapping", async () => {
     const bb = await load();
     bb.server.dropWrites = true;
@@ -515,6 +528,17 @@ describe("share lifecycle", () => {
       [38886, "http://127.0.0.1:38886"],
       [5000, "http://127.0.0.1:9999"],
     ]);
+  });
+
+  it("stops an archived thread's share even while Tailscale is disconnected", async () => {
+    const bb = await load();
+    bb.thread("thr_1");
+    await bb.cli(["expose", "3000"], { threadId: "thr_1" });
+    bb.laptop.backendState = "Stopped";
+
+    await archive(bb, "thr_1");
+
+    expect(bb.laptop.web.has(3000)).toBe(false);
   });
 
   it("keeps records while Tailscale is signed out, even if Serve then lists nothing", async () => {

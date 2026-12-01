@@ -139,7 +139,14 @@ export function createShares(bb: BbPluginApi) {
             threadId,
             createdAt: Date.now(),
           } satisfies Share);
-          await serve(m, port, target);
+          try {
+            await serve(m, port, target);
+          } catch (error) {
+            // Drop the record unless the mapping made it into Serve after all (or Serve can't say).
+            const applied = await serveTargets(m).then((now) => now.get(port) === target, () => true);
+            if (!applied) await kv.delete(key(hostId, port));
+            throw error;
+          }
         } else if (owner === "outside") {
           if (share !== null) await kv.delete(key(hostId, port)); // its mapping was replaced
           throw new PluginCliError(
@@ -227,13 +234,16 @@ export function createShares(bb: BbPluginApi) {
               for (const share of mine) await kv.delete(key(hostId, share.port));
             } else if (host.status === "connected") {
               const m = machine(host);
-              await dnsName(m); // Serve's view only counts while Tailscale is up and signed in
               const targets = await serveTargets(m);
+              // A missing mapping only means it's gone while Tailscale is up and signed in.
+              const ready = await dnsName(m).then(() => true, () => false);
               for (const share of mine) {
-                if (targets.get(share.port) !== share.target) {
-                  await kv.delete(key(hostId, share.port));
-                } else if (share.threadId !== null && (await threadGone(share.threadId))) {
-                  await serve(m, share.port, "off");
+                if (targets.get(share.port) === share.target) {
+                  if (share.threadId !== null && (await threadGone(share.threadId))) {
+                    await serve(m, share.port, "off");
+                    await kv.delete(key(hostId, share.port));
+                  }
+                } else if (ready) {
                   await kv.delete(key(hostId, share.port));
                 }
               }
