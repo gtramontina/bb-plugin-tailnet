@@ -12,6 +12,8 @@ import { Button } from "./components/ui/button.js";
 import { SettingsList, SettingsListItem, SettingsListMessage } from "./components/ui/settings-section.js";
 import { rpcContract, type MachineShares } from "./contract.js";
 
+const LINK = "underline decoration-border underline-offset-2 hover:decoration-current";
+
 function SharesSection() {
   const { data, error } = experimental_useRpcQuery({ contract: rpcContract, method: "shares", input: null });
   if (data === undefined) {
@@ -51,7 +53,7 @@ function ShareRow({
   return (
     <SettingsListItem
       title={
-        <UrlLink href={share.url} target="_blank">
+        <UrlLink href={share.url} target="_blank" className={LINK}>
           {share.url}
         </UrlLink>
       }
@@ -61,7 +63,7 @@ function ShareRow({
         !ours ? undefined : share.threadId === null ? (
           "shared outside a thread"
         ) : (
-          <UrlLink href={navigate.experimental_threadHref(share.threadId)}>
+          <UrlLink href={navigate.experimental_threadHref(share.threadId)} className={LINK}>
             {share.threadTitle ?? "Untitled thread"}
           </UrlLink>
         )
