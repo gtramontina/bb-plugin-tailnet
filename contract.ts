@@ -1,4 +1,5 @@
-// The typed calls the server makes to the host entry on each machine.
+// The wire contracts: the server's calls to the host entry on each machine,
+// and the Settings section's calls to the server.
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 
@@ -20,5 +21,41 @@ export const hostContract = defineRpcContract({
   listening: {
     input: z.object({ port: portSchema }).strict(),
     output: z.boolean(),
+  },
+});
+
+/** Changes to shares mark this tag stale, so open Settings pages refresh. */
+export const SHARES_TAG = "shares";
+
+const machineSharesSchema = z.object({
+  hostId: z.string(),
+  machine: z.string(),
+  /** What keeps Tailscale from sharing there ("offline" included); null when it is ready. */
+  problem: z.string().nullable(),
+  shares: z.array(
+    z.object({
+      url: z.string(),
+      port: portSchema,
+      target: z.string(),
+      owner: z.enum(["tailnet", "bb", "outside"]),
+      threadId: z.string().nullable(),
+      threadTitle: z.string().nullable(),
+    }),
+  ),
+});
+
+export type MachineShares = z.infer<typeof machineSharesSchema>;
+
+export const rpcContract = defineRpcContract({
+  /** What Tailscale Serve shares on every machine, as `bb tailnet shares` lists it. */
+  shares: {
+    input: z.null(),
+    output: z.object({ machines: z.array(machineSharesSchema) }),
+    tags: () => [SHARES_TAG],
+  },
+  /** Stops a share Tailnet created, as `bb tailnet unexpose` does. */
+  stop: {
+    input: z.object({ hostId: z.string(), port: portSchema }).strict(),
+    output: z.object({ machine: z.string(), port: portSchema }),
   },
 });

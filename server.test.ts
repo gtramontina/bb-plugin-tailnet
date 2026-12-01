@@ -592,3 +592,41 @@ describe("share lifecycle", () => {
     await service.done;
   });
 });
+
+describe("Settings RPC", () => {
+  it("lists the same rows as `bb tailnet shares`", async () => {
+    const bb = await load();
+    bb.thread("thr_1", { environmentId: "env_server", title: "Fix login" });
+    await bb.cli(["expose", "3000"], { threadId: "thr_1" });
+
+    const listed = await bb.harness.behavior.callRpc("shares", null);
+
+    expect(listed).toEqual((await bb.json(["shares"])).body);
+  });
+
+  it("stops a share with the same rules as unexpose", async () => {
+    const bb = await load();
+    await bb.cli(["expose", "3000"]);
+
+    const stopped = await bb.harness.behavior.callRpc("stop", { hostId: SERVER, port: 3000 });
+    const refused = bb.harness.behavior.callRpc("stop", { hostId: SERVER, port: 38886 });
+
+    expect(stopped).toEqual({ machine: "devbox", port: 3000 });
+    expect(bb.server.web.has(3000)).toBe(false);
+    await expect(refused).rejects.toThrow("Tailnet isn't sharing port 38886 on devbox.");
+    expect(bb.server.web.has(38886)).toBe(true);
+  });
+
+  it("refreshes open Settings pages when shares change, and only then", async () => {
+    const bb = await load();
+    const invalidations = () => bb.harness.inspection.experimental_rpcInvalidations.length;
+
+    await bb.cli(["expose", "3000"]);
+    const afterExpose = invalidations();
+    await bb.cli(["expose", "3000"]); // already shared: nothing changes
+    await bb.cli(["unexpose", "3000"]);
+
+    expect(afterExpose).toBe(1);
+    expect(bb.harness.inspection.experimental_rpcInvalidations).toEqual([["shares"], ["shares"]]);
+  });
+});

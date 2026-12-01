@@ -1,9 +1,15 @@
 // Tailnet: shares the dev servers bb agents start on your Tailscale tailnet.
-// See docs/SPEC.md. This file wires the `bb tailnet` CLI and the lifecycle
-// events to the share rules in shares.ts.
-import { PluginCliError, cliCommand, defineCli, type BbPluginApi } from "@get-bb/plugin-sdk";
+// See docs/SPEC.md. This file wires the `bb tailnet` CLI, the Settings
+// section's RPC and the lifecycle events to the share rules in shares.ts.
+import {
+  PluginCliError,
+  cliCommand,
+  defineCli,
+  experimental_PluginRpcRefusal,
+  type BbPluginApi,
+} from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { portSchema } from "./contract.js";
+import { portSchema, rpcContract } from "./contract.js";
 import { createShares } from "./shares.js";
 
 const json = { type: "boolean", description: "Print JSON" } as const;
@@ -96,6 +102,21 @@ export default async function plugin(bb: BbPluginApi) {
       },
     }),
   );
+
+  bb.rpc.register(rpcContract, {
+    shares: async () => ({ machines: await shares.list() }),
+    async stop({ hostId, port }) {
+      try {
+        return await shares.unexpose(hostId, port);
+      } catch (error) {
+        // An expected refusal (not shared, offline, Tailscale not ready) says how to fix it.
+        if (error instanceof PluginCliError) {
+          throw new experimental_PluginRpcRefusal({ code: "conflict", message: error.message });
+        }
+        throw error;
+      }
+    },
+  });
 
   const removeThreadShares = ({ thread }: { thread: { id: string } }) =>
     shares.reconcile((share) => share.threadId === thread.id);

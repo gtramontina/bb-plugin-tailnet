@@ -2,7 +2,7 @@
 // creating, stopping, listing and reconciling them.
 import { PluginCliError, experimental_BbHttpError, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { hostContract, portSchema } from "./contract.js";
+import { SHARES_TAG, hostContract, portSchema, type MachineShares } from "./contract.js";
 import { dnsName, readiness, serve, serveTargets, serveUrl, type Machine } from "./tailscale.js";
 
 const shareSchema = z.object({
@@ -26,12 +26,25 @@ export function createShares(bb: BbPluginApi) {
   const kv = bb.storage.kv;
   const key = (hostId: string, port: number) => `share:${hostId}:${port}`;
 
-  // One change at a time, so two threads sharing at once don't race on Serve or the records.
+  // One change at a time, so two threads sharing at once don't race on Serve
+  // or the records. After a change, open Settings pages refresh once.
   let queue: Promise<unknown> = Promise.resolve();
+  let changed = false;
   function serial<T>(work: () => Promise<T>): Promise<T> {
-    const result = queue.then(work);
+    const result = queue.then(work).finally(() => {
+      if (changed) bb.rpc.experimental_invalidate([SHARES_TAG]);
+      changed = false;
+    });
     queue = result.catch(() => {});
     return result;
+  }
+  function save(share: Share): Promise<void> {
+    changed = true;
+    return kv.set(key(share.hostId, share.port), share);
+  }
+  function forget(hostId: string, port: number): Promise<void> {
+    changed = true;
+    return kv.delete(key(hostId, port));
   }
 
   async function records(): Promise<Share[]> {
@@ -66,7 +79,11 @@ export function createShares(bb: BbPluginApi) {
   }
 
   /** Who made the mapping Serve has from a port to this target: Tailnet (per its record), bb itself, or someone else. */
-  async function ownerOf(hostId: string, target: string, share: Share | undefined) {
+  async function ownerOf(
+    hostId: string,
+    target: string,
+    share: Share | undefined,
+  ): Promise<MachineShares["shares"][number]["owner"]> {
     if (share?.target === target) return "tailnet";
     const url = URL.parse(target);
     const bbItself =
@@ -115,7 +132,7 @@ export function createShares(bb: BbPluginApi) {
     if (share.dnsName !== (await dnsName(m))) throw otherAccount(m, share);
     // Only remove the mapping while it is still the one Tailnet made.
     if ((await serveTargets(m)).get(port) === share.target) await serve(m, port, "off");
-    await kv.delete(key(hostId, port));
+    await forget(hostId, port);
     return { machine: m.name, port };
   }
 
@@ -149,24 +166,17 @@ export function createShares(bb: BbPluginApi) {
         }
         if (current === undefined) {
           // Record first: if Tailscale applies the mapping but the call still fails, Tailnet still owns it.
-          await kv.set(key(hostId, port), {
-            hostId,
-            dnsName: dns,
-            port,
-            target,
-            threadId,
-            createdAt: Date.now(),
-          } satisfies Share);
+          await save({ hostId, dnsName: dns, port, target, threadId, createdAt: Date.now() });
           try {
             await serve(m, port, target);
           } catch (error) {
             // Drop the record unless the mapping made it into Serve after all (or Serve can't say).
             const applied = await serveTargets(m).then((now) => now.get(port) === target, () => true);
-            if (!applied) await kv.delete(key(hostId, port));
+            if (!applied) await forget(hostId, port);
             throw error;
           }
         } else if (owner === "outside") {
-          if (share !== null) await kv.delete(key(hostId, port)); // its mapping was replaced
+          if (share !== null) await forget(hostId, port); // its mapping was replaced
           throw new PluginCliError(
             `Port ${port} on ${m.name} is already shared to ${current}, added outside bb. Pick another port.`,
             { code: "port_in_use" },
@@ -193,7 +203,7 @@ export function createShares(bb: BbPluginApi) {
       }),
 
     /** Every machine with what Tailscale Serve maps there, joined with the records. */
-    async list() {
+    async list(): Promise<MachineShares[]> {
       const [hosts, shares] = await Promise.all([bb.sdk.hosts.list(), records()]);
       return Promise.all(
         hosts.map(async (host) => {
@@ -243,7 +253,7 @@ export function createShares(bb: BbPluginApi) {
           const mine = shares.filter((share) => share.hostId === hostId);
           try {
             if (host === undefined) {
-              for (const share of mine) await kv.delete(key(hostId, share.port));
+              for (const share of mine) await forget(hostId, share.port);
             } else if (host.status === "connected") {
               const m = machine(host);
               const [{ dnsName: dns, problem }, targets] = await Promise.all([readiness(m), serveTargets(m)]);
@@ -252,11 +262,11 @@ export function createShares(bb: BbPluginApi) {
                 if (targets.get(share.port) === share.target) {
                   if (share.threadId !== null && (await threadGone(share.threadId))) {
                     await serve(m, share.port, "off");
-                    await kv.delete(key(hostId, share.port));
+                    await forget(hostId, share.port);
                   }
                 } else if (problem === null) {
                   // A missing mapping only means it's gone while Tailscale is up and signed in.
-                  await kv.delete(key(hostId, share.port));
+                  await forget(hostId, share.port);
                 }
               }
             }
