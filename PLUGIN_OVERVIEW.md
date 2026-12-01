@@ -1,21 +1,25 @@
-Keep a todo list beside the work it belongs to, in the sidebar and in
-your agent threads.
+When an agent starts a dev server, Tailnet shares it on your Tailscale
+tailnet: `localhost:3000` becomes `https://<machine>.<tailnet>.ts.net:3000`,
+and the agent gives you the link. Open it from your phone or any other device
+on your tailnet.
 
 ## What you get
 
-- An **Example todos** page in the left sidebar that adds, completes, and
-  removes todos.
-- A `bb tailnet` command that does the same from a terminal.
-- Live updates, so a change made in one place reaches every open page at once.
+- `bb tailnet expose <port>` shares a port on the thread's machine and prints
+  its URL. `bb tailnet unexpose <port>` stops it, `bb tailnet shares` lists
+  what is shared on every machine.
+- A skill that tells agents to share the servers they start and hand you the
+  link without being asked.
+- Cleanup: a share belongs to the thread that made it and goes away when the
+  thread is archived or deleted.
 
 ## How it works
 
-The todos live in this plugin's own storage on the BB server, one list per
-installation. Nothing leaves the machine, and the plugin needs no account, API
-key, or external service.
+Tailnet runs `tailscale serve` on the machine the thread runs on. Shares are
+HTTPS and reachable only from your tailnet: never public, never plain HTTP. It
+only touches the mappings it created, and refuses a port Tailscale Serve
+already uses for something else, such as bb's own address.
 
-## For agents
-
-The bundled skill tells an agent to read the list with `bb tailnet list`, add
-one todo at a time with `bb tailnet add`, and close finished work with
-`bb tailnet done`.
+Tailnet needs Tailscale 1.52 or newer with MagicDNS and HTTPS certificates
+turned on. To reach bb itself over Tailscale, use bb's official Tailscale
+plugin. Run `bb tailnet unexpose --all` before you uninstall Tailnet.
