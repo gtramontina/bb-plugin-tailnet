@@ -30,16 +30,18 @@ export function SharesSection() {
   const refresh = () => void (isFetching || refetch());
   if (data === undefined) {
     return (
-      <SettingsList>
-        <SettingsListMessage tone={error ? "error" : "muted"}>
-          {error ? `Couldn't list shares: ${error.message}` : "Loading shares…"}
-        </SettingsListMessage>
+      <div className="space-y-2">
+        <SettingsList>
+          <SettingsListMessage tone={error ? "error" : "muted"}>
+            {error ? `Couldn't list shares: ${error.message}` : "Loading shares…"}
+          </SettingsListMessage>
+        </SettingsList>
         {error ? (
           <Button variant="outline" size="sm" onClick={refresh}>
             Try again
           </Button>
         ) : null}
-      </SettingsList>
+      </div>
     );
   }
   if (data.machines.length === 0) return null;
