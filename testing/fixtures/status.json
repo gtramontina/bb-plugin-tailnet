@@ -1,0 +1,53 @@
+{
+  "Version": "1.104.7-tfb3b9b296-g0651cc45e",
+  "TUN": true,
+  "BackendState": "Running",
+  "HaveNodeKey": true,
+  "AuthURL": "",
+  "TailscaleIPs": [
+    "100.64.0.7",
+    "fd7a:115c:a1e0::7"
+  ],
+  "Self": {
+    "ID": "nTEST0000CNTRL",
+    "NodeID": 1,
+    "PublicKey": "nodekey:0000",
+    "HostName": "devbox",
+    "DNSName": "devbox.tail1234.ts.net.",
+    "OS": "macOS",
+    "UserID": 1,
+    "TailscaleIPs": [
+      "100.64.0.7",
+      "fd7a:115c:a1e0::7"
+    ],
+    "Online": true,
+    "CapMap": {
+      "default-auto-update": null,
+      "https": null,
+      "https://tailscale.com/cap/file-sharing": null,
+      "https://tailscale.com/cap/is-admin": null,
+      "https://tailscale.com/cap/is-owner": null,
+      "https://tailscale.com/cap/ssh": null,
+      "https://tailscale.com/cap/tailnet-lock": null,
+      "probe-udp-lifetime": null,
+      "ssh-behavior-v1": null,
+      "ssh-env-vars": null,
+      "store-appc-routes": null,
+      "tailnet-display-name": null
+    }
+  },
+  "Health": [],
+  "MagicDNSSuffix": "tail1234.ts.net",
+  "CurrentTailnet": {
+    "Name": "someone@example.com",
+    "StableID": "TTEST0000CNTRL",
+    "MagicDNSSuffix": "tail1234.ts.net",
+    "MagicDNSEnabled": true
+  },
+  "CertDomains": [
+    "devbox.tail1234.ts.net"
+  ],
+  "Peer": {},
+  "User": {},
+  "ClientVersion": null
+}

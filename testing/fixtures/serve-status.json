@@ -1,0 +1,16 @@
+{
+  "TCP": {
+    "38886": {
+      "HTTPS": true
+    }
+  },
+  "Web": {
+    "devbox.tail1234.ts.net:38886": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://127.0.0.1:38886"
+        }
+      }
+    }
+  }
+}
