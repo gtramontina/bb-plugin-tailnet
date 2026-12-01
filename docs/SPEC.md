@@ -101,21 +101,34 @@ One top-level command, `bb tailnet`, used by agents and people:
 
 ## 5. Settings section
 
-One section on the plugin's Settings page (`app.slots.settingsSection`):
+One section on the plugin's Settings page (`app.slots.settingsSection`), built
+from bb's settings primitives and matching bb's own settings pages:
 
-- **Per machine:** one line saying Tailscale is ready, or what to fix.
-- **Shared ports list,** live from `tailscale serve status --json` on every
-  machine, joined with the plugin's records. Each row: clickable URL, machine,
-  port, and the owning thread as a link with its title
-  (`useBbNavigate().experimental_threadHref(id)`, a real link: a click opens
-  the thread, Cmd-click opens it in a split).
-  - bb's own mapping is labelled "bb" and is read-only.
-  - Mappings the plugin didn't create are labelled "added outside bb" and are
-    read-only.
-  - Only the plugin's own shares get a **Stop** button (same code as
-    `unexpose`).
-  - An offline machine, or one where Tailscale isn't ready, shows one line
-    instead of its shares: "offline", or what to fix.
+- **Per machine:** a heading with bb's status dot (ready, problem or offline)
+  and a refresh button, and one line under it: "Tailscale is ready", what to
+  fix (full contrast, without repeating the machine's name, links as links),
+  or "Offline. Its shares come back when it reconnects." A machine that is
+  offline or where Tailscale isn't ready shows only that line, not its
+  mappings. A ready machine with none of Tailnet's shares says "Nothing shared
+  on <machine> yet".
+- **Tailnet's shares first,** live from `tailscale serve status --json` on
+  every machine, joined with the plugin's records. Each row: the port as its
+  title (`:5340`), the clickable URL with bb's copy button, and one owner line:
+  "Shared by thread · <title>" (the title links to the thread with
+  `useBbNavigate().experimental_threadHref(id)`, a real link: a click opens the
+  thread, Cmd-click opens it in a split; its accessible name is "Thread:
+  <title>"), or "Shared outside a thread".
+- **Stop** (same code as `unexpose`) only on Tailnet's shares, on the row's
+  line at every width with a hit area of at least 44px. It shows "Stopping…",
+  then a bb toast "Stopped sharing :<port> on <machine>" (no undo), and moves
+  focus to the next row's Stop, or to the machine's heading when none is left.
+- **Mappings Tailnet doesn't manage** fold into one quiet line per machine
+  ("2 more mappings Tailnet doesn't manage") that opens to each one, read-only:
+  "bb's own address" or "Set up outside bb", where it forwards to, and how to
+  remove it (`bb tailscale teardown` for bb's own,
+  `tailscale serve --https=<port> off` otherwise).
+- A failed refresh says so and keeps the last list. With no machines, the
+  section draws nothing.
 - No setup button and no getbb.app button.
 
 ## 6. Platforms and Tailscale facts
@@ -194,8 +207,11 @@ then `/ponytail-review`. Fix what they find, then report to the user.
    phone.
 2. Restart bb: the share survives.
 3. Archive the thread: the share disappears, also from `tailscale serve status`.
-4. Settings: the share appears with a working thread link and a working Stop;
-   bb's own `:38886` row is read-only and labelled "bb".
+4. Settings: the share appears under its machine, titled by its port, with a
+   working thread link, copy button and Stop (which shows "Stopping…", then a
+   toast, and moves focus on); "2 more mappings Tailnet doesn't manage" opens
+   to bb's own `:38886` ("bb's own address") and `:3070` ("Set up outside
+   bb"), read-only, each with its target and how to remove it.
 5. `bb tailnet expose 38886` refuses, saying bb uses that port.
 
 **Publishing:** the repo stays private until the manual check passes and the
