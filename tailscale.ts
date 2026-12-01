@@ -115,6 +115,9 @@ async function check(machine: Machine, args: string[]): Promise<RunResult> {
   if (/access denied/i.test(result.stderr)) {
     throw problem(`Tailscale on ${name} doesn't let bb change Serve. Run \`sudo tailscale set --operator=$USER\` once on ${name}, then try again.`);
   }
+  if (/only localhost or 127\.0\.0\.1 proxies/i.test(result.stderr)) {
+    throw problem(`Tailscale on ${name} can't share a server that listens only on ::1. Update Tailscale to 1.92 or newer, or have the server listen on 127.0.0.1, then try again.`);
+  }
   if (/already in use|server mode/i.test(result.stderr)) {
     throw problem(`Another Windows user controls Tailscale on ${name}, so only they can change it. Run bb as that user, then try again.`);
   }

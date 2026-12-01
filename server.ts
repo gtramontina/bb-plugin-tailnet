@@ -116,7 +116,7 @@ export default async function plugin(bb: BbPluginApi) {
           }
         },
       });
-      await shares.reconcile();
+      void shares.reconcile();
       if (!signal.aborted) {
         await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
       }

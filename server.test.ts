@@ -165,14 +165,30 @@ describe("bb tailnet expose", () => {
     expect(bb.server.writes).toHaveLength(1);
   });
 
-  it("refuses bb's own port", async () => {
+  it("refuses bb's own port, whether or not Serve maps it", async () => {
     const bb = await load();
 
-    const result = await bb.cli(["expose", "38886"]);
+    const mapped = await bb.cli(["expose", "38886"]);
+    bb.server.web.delete(38886);
+    const unmapped = await bb.cli(["expose", "38886"]);
 
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain("bb uses port 38886 on devbox for its own address");
+    for (const result of [mapped, unmapped]) {
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain("bb uses port 38886 on devbox for its own address");
+    }
     expect(bb.server.writes).toEqual([]);
+  });
+
+  it("warns when the server answers somewhere the share doesn't point", async () => {
+    const bb = await load();
+    await bb.cli(["expose", "3000"]);
+    bb.server.ipv6.add(3000);
+
+    const { body } = await bb.json(["expose", "3000"]);
+
+    expect(body.notices).toEqual([
+      "the server on 3000 answers only on ::1, so this link can't reach it; run `bb tailnet unexpose 3000` and share it again",
+    ]);
   });
 
   it("refuses a port Tailscale Serve maps to something else", async () => {
@@ -227,6 +243,11 @@ describe("bb tailnet expose", () => {
       "Run `sudo tailscale set --operator=$USER` once on devbox",
     ],
     [
+      "Tailscale before 1.92 with a server on ::1 only",
+      "error: only localhost or 127.0.0.1 proxies are currently supported",
+      "Update Tailscale to 1.92 or newer, or have the server listen on 127.0.0.1",
+    ],
+    [
       "Windows with another user in control",
       "Tailscale is already in use by another user",
       "Another Windows user controls Tailscale on devbox",
@@ -239,6 +260,19 @@ describe("bb tailnet expose", () => {
 
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain(message);
+  });
+
+  it("still owns a mapping Tailscale applied when the call failed anyway", async () => {
+    const bb = await load();
+    bb.server.timeoutAfterWrite = true;
+
+    const result = await bb.cli(["expose", "3000"]);
+    bb.server.timeoutAfterWrite = false;
+    const stop = await bb.cli(["unexpose", "3000"]);
+
+    expect(result.exitCode).toBe(1);
+    expect(stop.exitCode).toBe(0);
+    expect(bb.server.web.has(3000)).toBe(false);
   });
 
   it("fails when Tailscale exits 0 without writing the mapping", async () => {
@@ -474,14 +508,31 @@ describe("share lifecycle", () => {
     const service = bb.harness.behavior.runService("reconcile");
     service.controller.abort();
     await service.done;
+    const { body } = await bb.json(["unexpose", "--all"]); // runs after the catch-up
 
+    expect(body.stopped).toEqual([{ machine: "devbox", port: 6000 }]);
     expect([...bb.server.web]).toEqual([
       [38886, "http://127.0.0.1:38886"],
       [5000, "http://127.0.0.1:9999"],
-      [6000, "http://127.0.0.1:6000"],
     ]);
-    const { body } = await bb.json(["unexpose", "--all"]);
-    expect(body.stopped).toEqual([{ machine: "devbox", port: 6000 }]);
+  });
+
+  it("keeps records while Tailscale is signed out, even if Serve then lists nothing", async () => {
+    const bb = await load();
+    await bb.cli(["expose", "3000"]);
+    const before = new Map(bb.server.web);
+    bb.server.backendState = "NeedsLogin";
+    bb.server.web.clear();
+
+    const service = bb.harness.behavior.runService("reconcile");
+    service.controller.abort();
+    await service.done;
+    bb.server.backendState = "Running";
+    before.forEach((proxy, port) => bb.server.web.set(port, proxy));
+    const result = await bb.cli(["unexpose", "3000"]);
+
+    expect(result.stdout).toBe("Stopped sharing port 3000 on devbox.\n");
+    expect(bb.server.web.has(3000)).toBe(false);
   });
 
   it("drops a removed machine's shares", async () => {

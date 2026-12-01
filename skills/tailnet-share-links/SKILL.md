@@ -24,6 +24,7 @@ user's own tailnet.
 The share belongs to this thread: bb stops it when the thread is archived or
 deleted. To stop it earlier, run `bb tailnet unexpose <port>` from this
 thread. `bb tailnet shares` lists what is shared on every machine.
+`bb tailnet --help` lists every command and flag; each takes `--json`.
 
 Tailscale links are the default. Use `bb connect expose` only when the user
 asks for a getbb.app link in this thread.

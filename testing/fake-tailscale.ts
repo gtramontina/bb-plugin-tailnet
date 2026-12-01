@@ -24,6 +24,8 @@ export class FakeTailscale {
   writeError: string | null = null;
   /** `tailscale serve` exits 0 without writing the config. */
   dropWrites = false;
+  /** `tailscale serve` writes the config, then the call times out. */
+  timeoutAfterWrite = false;
   /** HTTPS port → proxy target; starts with bb's own address, as in the fixture. */
   readonly web = new Map<number, string>(
     Object.entries(fixture("serve-status.json").Web).map(([host, web]) => [
@@ -62,6 +64,7 @@ export class FakeTailscale {
     }
     if (!args.includes("--bg")) return fail("this fake only runs --bg");
     this.web.set(port, target);
+    if (this.timeoutAfterWrite) throw new Error(`tailscale ${command} didn't finish within 15s`);
     return ok(`Available within your tailnet:\n\nhttps://${DNS_NAME}:${port}/\n`);
   }
 
