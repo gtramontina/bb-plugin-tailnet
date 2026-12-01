@@ -124,9 +124,12 @@ from bb's settings primitives and matching bb's own settings pages:
   focus to the next row's Stop, or to the machine's heading when none is left.
 - **Mappings Tailnet doesn't manage** fold into one quiet line per machine
   ("2 more mappings Tailnet doesn't manage") that opens to each one, read-only:
-  "bb's own address" or "Set up outside bb", where it forwards to, and how to
-  remove it (`bb tailscale teardown` for bb's own,
-  `tailscale serve --https=<port> off` otherwise).
+  "bb's own address" or "Set up outside bb", and where it forwards to. bb's own
+  address says "Managed by bb's Tailscale plugin", linking to that plugin's
+  Settings page (it is how the user's phone reaches bb, so no removal hint);
+  the others say how to remove them (`tailscale serve --https=<port> off`, or
+  `--http`/`--tcp` to match how it was made). `bb tailnet shares --json`
+  carries the same command as `remove`, null for bb's own address.
 - A failed refresh says so and keeps the last list. With no machines, the
   section draws nothing.
 - No setup button and no getbb.app button.

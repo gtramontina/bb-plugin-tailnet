@@ -223,7 +223,8 @@ export function createShares(bb: BbPluginApi) {
                   target,
                   owner,
                   thread: threadId === null ? null : { id: threadId, title: await threadTitle(threadId) },
-                  remove: owner === "bb" ? "bb tailscale teardown" : remove,
+                  // bb's own address is how its users reach bb: its Tailscale plugin manages it.
+                  remove: owner === "bb" ? null : remove,
                 };
               }),
             );

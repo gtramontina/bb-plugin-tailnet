@@ -218,7 +218,15 @@ function OtherMappings({ others, afterShares }: { others: SharedPort[]; afterSha
               Forwards to <code>{share.target}</code>
             </p>
             <p>
-              {share.remove === null ? (
+              {share.owner === "bb" ? (
+                <>
+                  Managed by{" "}
+                  {/* The SDK links only to bb's own settings sections and this plugin's page. */}
+                  <UrlLink href="/settings/plugins/bb--tailscale" className={LINK}>
+                    bb's Tailscale plugin
+                  </UrlLink>
+                </>
+              ) : share.remove === null ? (
                 "To remove it, stop that tailscale serve session."
               ) : (
                 <>

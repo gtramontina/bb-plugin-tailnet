@@ -420,7 +420,7 @@ describe("bb tailnet shares", () => {
       2222: "tailscale serve --tcp=2222 off",
       8080: "tailscale serve --https=8080 off",
       8081: "tailscale serve --http=8081 off",
-      38886: "bb tailscale teardown",
+      38886: null, // bb's own address: its Tailscale plugin manages it
     });
   });
 
@@ -454,7 +454,7 @@ describe("bb tailnet shares", () => {
         target: "http://127.0.0.1:38886",
         owner: "bb",
         thread: null,
-        remove: "bb tailscale teardown",
+        remove: null,
       },
     ]);
   });

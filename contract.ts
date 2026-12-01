@@ -34,7 +34,7 @@ const sharedPortSchema = z.object({
   owner: z.enum(["tailnet", "bb", "outside"]),
   /** The thread that owns one of Tailnet's shares; null for anything else. */
   thread: z.object({ id: z.string(), title: z.string() }).nullable(),
-  /** The command that removes the mapping by hand; null when there is none. */
+  /** The command that removes the mapping by hand; null for bb's own address and foreground sessions. */
   remove: z.string().nullable(),
 });
 

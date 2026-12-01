@@ -21,7 +21,7 @@ const machines: MachineShares[] = [
       { url: `https://${DNS}:3070`, port: 3070, target: "http://127.0.0.1:3071", owner: "outside", thread: null, remove: "tailscale serve --https=3070 off" },
       { url: `https://${DNS}:4000`, port: 4000, target: "http://localhost:4000", owner: "tailnet", thread: null, remove: "tailscale serve --https=4000 off" },
       { url: `https://${DNS}:5340`, port: 5340, target: "http://localhost:5340", owner: "tailnet", thread: { id: "thr_1", title: "Fix login" }, remove: "tailscale serve --https=5340 off" },
-      { url: `https://${DNS}:38886`, port: 38886, target: "http://127.0.0.1:38886", owner: "bb", thread: null, remove: "bb tailscale teardown" },
+      { url: `https://${DNS}:38886`, port: 38886, target: "http://127.0.0.1:38886", owner: "bb", thread: null, remove: null },
     ],
   },
   { hostId: "host-mini", machine: "mini", status: "ready", problem: null, shares: [] },
@@ -90,7 +90,10 @@ describe("Settings section", () => {
     expect(details.getByText(":38886")).toBeTruthy();
     expect(details.getByText("bb's own address")).toBeTruthy();
     expect(details.getByText("http://127.0.0.1:38886")).toBeTruthy();
-    expect(details.getByText("bb tailscale teardown")).toBeTruthy();
+    expect(details.getByRole("link", { name: "bb's Tailscale plugin" }).getAttribute("href")).toBe(
+      "/settings/plugins/bb--tailscale",
+    );
+    expect(details.queryByText(/teardown/)).toBeNull();
     expect(details.getByText("Set up outside bb")).toBeTruthy();
     expect(details.getByText("http://127.0.0.1:3071")).toBeTruthy();
     expect(details.getByText("tailscale serve --https=3070 off")).toBeTruthy();
