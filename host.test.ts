@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { experimental_createHostEntryHarness } from "@get-bb/plugin-sdk/testing/host";
-import { systemTailscale, tailscaleHost } from "./host.js";
+import { tailscaleHost } from "./host.js";
 
 const servers: Server[] = [];
 
@@ -23,9 +23,7 @@ async function fakeCli(script: string): Promise<string> {
 }
 
 function host(env: NodeJS.ProcessEnv, timeoutMs?: number) {
-  return experimental_createHostEntryHarness(
-    tailscaleHost(systemTailscale({ env, timeoutMs })),
-  );
+  return experimental_createHostEntryHarness(tailscaleHost({ env, timeoutMs }));
 }
 
 async function listen(address: string): Promise<number> {

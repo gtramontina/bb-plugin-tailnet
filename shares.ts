@@ -1,6 +1,6 @@
 // Shares: the plugin's record of each mapping it created, and the rules for
 // creating, stopping, listing and reconciling them.
-import { PluginCliError, type BbPluginApi } from "@get-bb/plugin-sdk";
+import { PluginCliError, experimental_BbHttpError, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { hostContract, portSchema } from "./contract.js";
 import { dnsName, serve, serveTargets, serveUrl, type Machine } from "./tailscale.js";
@@ -14,9 +14,6 @@ const shareSchema = z.object({
 });
 
 export type Share = z.infer<typeof shareSchema>;
-
-const CONNECT_NOTICE =
-  "bb Connect is also enabled, so agents may get conflicting sharing instructions; disable it with `bb plugin disable connect` if you don't use getbb.app.";
 
 type Host = { id: string; name: string; status: string };
 
@@ -53,7 +50,6 @@ export function createShares(bb: BbPluginApi) {
       });
     }
     return {
-      hostId: host.id,
       name: host.name,
       tailscale: (args) => client.call("tailscale", { args }, { hostId: host.id }),
     };
@@ -65,23 +61,12 @@ export function createShares(bb: BbPluginApi) {
     return primaryHostId;
   }
 
-  async function isBb(hostId: string, target: string): Promise<boolean> {
-    return hostId === (await serverHostId()) && target === new URL(bb.server.loopbackBaseUrl).origin;
-  }
-
-  async function connectRunning(): Promise<boolean> {
-    try {
-      await bb.sdk.plugins.callRpc({
-        pluginId: "connect",
-        method: "status",
-        input: null,
-        outputSchema: z.unknown(),
-        signal: AbortSignal.timeout(5_000),
-      });
-      return true;
-    } catch {
-      return false;
-    }
+  /** Who made the mapping Serve has from a port to this target: Tailnet (per its record), bb itself, or someone else. */
+  async function ownerOf(hostId: string, target: string, share: Share | undefined) {
+    if (share?.target === target) return "tailnet";
+    const bbItself =
+      target === new URL(bb.server.loopbackBaseUrl).origin && hostId === (await serverHostId());
+    return bbItself ? "bb" : "outside";
   }
 
   async function threadGone(threadId: string): Promise<boolean> {
@@ -89,7 +74,7 @@ export function createShares(bb: BbPluginApi) {
       const thread = await bb.sdk.threads.get({ threadId });
       return thread.archivedAt !== null || thread.deletedAt !== null;
     } catch (error) {
-      if ((error as { status?: unknown }).status === 404) return true;
+      if (error instanceof experimental_BbHttpError && error.status === 404) return true;
       throw error;
     }
   }
@@ -103,14 +88,6 @@ export function createShares(bb: BbPluginApi) {
     }
   }
 
-  /** Removes the mapping if it is still the one the record describes, then the record. */
-  async function stop(m: Machine, share: Share): Promise<void> {
-    if ((await serveTargets(m)).get(share.port) === share.target) {
-      await serve(m, share.port, "off");
-    }
-    await kv.delete(key(share.hostId, share.port));
-  }
-
   const unexpose = (hostId: string, port: number) =>
     serial(async () => {
       const m = machine(await bb.sdk.hosts.get({ hostId }));
@@ -121,7 +98,9 @@ export function createShares(bb: BbPluginApi) {
           hint: "Run `bb tailnet shares` to see what is shared.",
         });
       }
-      await stop(m, share);
+      // Only remove the mapping while it is still the one Tailnet made.
+      if ((await serveTargets(m)).get(port) === share.target) await serve(m, port, "off");
+      await kv.delete(key(hostId, port));
       return { machine: m.name, port };
     });
 
@@ -138,20 +117,23 @@ export function createShares(bb: BbPluginApi) {
       serial(async () => {
         const m = machine(await bb.sdk.hosts.get({ hostId }));
         const url = serveUrl(await dnsName(m), port);
-        const current = (await serveTargets(m)).get(port);
-        const share = await record(hostId, port);
-        const { ipv4, ipv6 } = await client.call("listening", { port }, { hostId });
-        if (share === null || share.target !== current) {
-          // A record whose mapping is gone or replaced is stale.
-          if (share !== null) await kv.delete(key(hostId, port));
-          if (current !== undefined) {
-            throw new PluginCliError(
-              (await isBb(hostId, current))
-                ? `bb uses port ${port} on ${m.name} for its own address. Pick another port.`
-                : `Port ${port} on ${m.name} is already shared to ${current}, added outside bb. Pick another port.`,
-              { code: "port_in_use" },
-            );
-          }
+        const [targets, share, { ipv4, ipv6 }] = await Promise.all([
+          serveTargets(m),
+          record(hostId, port),
+          client.call("listening", { port }, { hostId }),
+        ]);
+        const current = targets.get(port);
+        const owner = current === undefined ? null : await ownerOf(hostId, current, share ?? undefined);
+        if (owner === "bb" || owner === "outside") {
+          if (share !== null) await kv.delete(key(hostId, port)); // its mapping was replaced
+          throw new PluginCliError(
+            owner === "bb"
+              ? `bb uses port ${port} on ${m.name} for its own address. Pick another port.`
+              : `Port ${port} on ${m.name} is already shared to ${current}, added outside bb. Pick another port.`,
+            { code: "port_in_use" },
+          );
+        }
+        if (owner === null) {
           const target = !ipv4 && ipv6 ? `http://[::1]:${port}` : `http://127.0.0.1:${port}`;
           await serve(m, port, target);
           await kv.set(key(hostId, port), {
@@ -162,9 +144,7 @@ export function createShares(bb: BbPluginApi) {
             createdAt: Date.now(),
           } satisfies Share);
         }
-        const notices: string[] = [];
-        if (!ipv4 && !ipv6) notices.push(`nothing is listening on ${port} yet`);
-        if (await connectRunning()) notices.push(CONNECT_NOTICE);
+        const notices = !ipv4 && !ipv6 ? [`nothing is listening on ${port} yet`] : [];
         return { url, machine: m.name, port, notices };
       }),
 
@@ -196,11 +176,9 @@ export function createShares(bb: BbPluginApi) {
             const targets = [...(await serveTargets(m))].sort(([a], [b]) => a - b);
             const rows = await Promise.all(
               targets.map(async ([port, target]) => {
-                const share = shares.find(
-                  (s) => s.hostId === host.id && s.port === port && s.target === target,
-                );
-                const owner = share ? "tailnet" : (await isBb(host.id, target)) ? "bb" : "outside";
-                const threadId = share?.threadId ?? null;
+                const share = shares.find((s) => s.hostId === host.id && s.port === port);
+                const owner = await ownerOf(host.id, target, share);
+                const threadId = owner === "tailnet" ? (share?.threadId ?? null) : null;
                 return {
                   url: serveUrl(dns, port),
                   port,
@@ -239,7 +217,8 @@ export function createShares(bb: BbPluginApi) {
               if ((await serveTargets(m)).get(share.port) !== share.target) {
                 await kv.delete(key(share.hostId, share.port));
               } else if (share.threadId !== null && (await threadGone(share.threadId))) {
-                await stop(m, share);
+                await serve(m, share.port, "off");
+                await kv.delete(key(share.hostId, share.port));
               }
             }
           } catch (error) {
@@ -250,6 +229,6 @@ export function createShares(bb: BbPluginApi) {
   };
 }
 
-export function messageOf(error: unknown): string {
+function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

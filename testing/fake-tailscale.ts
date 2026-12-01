@@ -34,11 +34,8 @@ export class FakeTailscale {
   readonly tcpForwards = new Map<number, string>();
   readonly ipv4 = new Set<number>();
   readonly ipv6 = new Set<number>();
-  readonly calls: string[][] = [];
-
-  get writes(): string[][] {
-    return this.calls.filter((args) => args[0] === "serve" && args[1] !== "status");
-  }
+  /** Every `tailscale serve` call that changes the config. */
+  readonly writes: string[][] = [];
 
   listening({ port }: { port: number }) {
     return { ipv4: this.ipv4.has(port), ipv6: this.ipv6.has(port) };
@@ -46,15 +43,15 @@ export class FakeTailscale {
 
   tailscale({ args }: { args: string[] }): RunResult | null {
     if (!this.installed) return null;
-    this.calls.push(args);
     if (this.daemonDown) {
       return fail("failed to connect to local tailscaled; it doesn't appear to be running");
     }
     const command = args.join(" ");
-    if (command === "status --json") return ok(JSON.stringify(this.status()));
+    if (command === "status --json --peers=false") return ok(JSON.stringify(this.status()));
     if (command === "serve status --json") return ok(JSON.stringify(this.serve()));
     const https = args.find((arg) => arg.startsWith("--https="));
     if (args[0] !== "serve" || https === undefined) return fail(`unexpected: ${command}`);
+    this.writes.push(args);
     if (this.writeError !== null) return fail(this.writeError);
     if (this.dropWrites) return ok("");
     const port = Number(https.slice("--https=".length));

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { PluginCliContext } from "@get-bb/plugin-sdk";
+import { experimental_BbHttpError, type PluginCliContext } from "@get-bb/plugin-sdk";
 import {
   createFakePluginHost,
   makeHostResponse,
@@ -22,7 +22,7 @@ afterEach(async () => {
 });
 
 function notFound(): never {
-  throw Object.assign(new Error("not found"), { status: 404 });
+  throw new experimental_BbHttpError({ status: 404, code: "not_found", message: "not found", body: null });
 }
 
 /** A bb with two machines: the server's ("devbox") and a laptop, each with Tailscale. */
@@ -90,6 +90,8 @@ async function load({ connect = false }: { connect?: boolean } = {}) {
     hosts,
     threads,
     thread,
+    status: (hostId: string, status: "connected" | "disconnected") =>
+      hosts.set(hostId, { ...hosts.get(hostId)!, status }),
     hostChanged: (event: unknown) => hostChanges.forEach((callback) => callback(event)),
     cli: (argv: string[], ctx: PluginCliContext = {}) => behavior.runCli(argv, ctx),
     async json(argv: string[], ctx: PluginCliContext = {}) {
@@ -256,7 +258,7 @@ describe("bb tailnet expose", () => {
   it("says when the thread's machine is offline", async () => {
     const bb = await load();
     bb.thread("thr_1");
-    bb.hosts.set(LAPTOP, { ...bb.hosts.get(LAPTOP)!, status: "disconnected" });
+    bb.status(LAPTOP, "disconnected");
 
     const result = await bb.cli(["expose", "3000"], { threadId: "thr_1" });
 
@@ -335,10 +337,10 @@ describe("bb tailnet unexpose", () => {
     const bb = await load();
     bb.thread("thr_1");
     await bb.cli(["expose", "4000"], { threadId: "thr_1" });
-    bb.hosts.set(LAPTOP, { ...bb.hosts.get(LAPTOP)!, status: "disconnected" });
+    bb.status(LAPTOP, "disconnected");
 
     const result = await bb.cli(["unexpose", "--all"]);
-    bb.hosts.set(LAPTOP, { ...bb.hosts.get(LAPTOP)!, status: "connected" });
+    bb.status(LAPTOP, "connected");
     const retry = await bb.cli(["unexpose", "--all"]);
 
     expect(result).toEqual({
@@ -367,7 +369,7 @@ describe("bb tailnet shares", () => {
     await bb.cli(["expose", "3000"], { threadId: "thr_1" });
     await bb.cli(["expose", "4000"]);
     bb.server.web.set(8080, "http://127.0.0.1:8080");
-    bb.hosts.set(LAPTOP, { ...bb.hosts.get(LAPTOP)!, status: "disconnected" });
+    bb.status(LAPTOP, "disconnected");
 
     const result = await bb.cli(["shares"]);
 
@@ -502,11 +504,11 @@ describe("share lifecycle", () => {
     bb.thread("thr_1");
     await bb.cli(["expose", "3000"], { threadId: "thr_1" });
     const service = bb.harness.behavior.runService("reconcile");
-    bb.hosts.set(LAPTOP, { ...bb.hosts.get(LAPTOP)!, status: "disconnected" });
+    bb.status(LAPTOP, "disconnected");
     await archive(bb, "thr_1");
     const whileOffline = bb.laptop.web.has(3000);
 
-    bb.hosts.set(LAPTOP, { ...bb.hosts.get(LAPTOP)!, status: "connected" });
+    bb.status(LAPTOP, "connected");
     bb.hostChanged({ entity: "host", type: "changed", id: LAPTOP, changes: ["host-connected"] });
 
     await vi.waitFor(() => expect(bb.laptop.web.has(3000)).toBe(false));

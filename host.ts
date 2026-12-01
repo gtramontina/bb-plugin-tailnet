@@ -10,17 +10,13 @@ import path from "node:path";
 import { experimental_defineHostEntry } from "@get-bb/plugin-sdk";
 import { hostContract, type RunResult } from "./contract.js";
 
-export type Tailscale = (args: string[]) => Promise<RunResult>;
-/** Finds the tailscale CLI; null when it isn't installed. */
-export type LocateTailscale = () => Promise<Tailscale | null>;
-
-export function tailscaleHost(locate: LocateTailscale) {
+export function tailscaleHost({ env = process.env, timeoutMs = 15_000 } = {}) {
   return experimental_defineHostEntry({
     contract: hostContract,
     handlers: {
       async tailscale({ args }) {
-        const run = await locate();
-        return run === null ? null : run(args);
+        const file = await findCli(env);
+        return file === null ? null : run(file, args, timeoutMs);
       },
       async listening({ port }) {
         const [ipv4, ipv6] = await Promise.all([
@@ -33,32 +29,21 @@ export function tailscaleHost(locate: LocateTailscale) {
   });
 }
 
-export default tailscaleHost(systemTailscale());
+export default tailscaleHost();
 
-// Plugin workers don't get the launcher's PATH, so look in the usual places.
-export function systemTailscale({
-  env = process.env,
-  platform = process.platform,
-  timeoutMs = 15_000,
-}: {
-  env?: NodeJS.ProcessEnv;
-  platform?: NodeJS.Platform;
-  timeoutMs?: number;
-} = {}): LocateTailscale {
-  return async () => {
-    for (const file of candidates(platform, env)) {
-      if (await executable(file, platform)) {
-        return (args) => run(file, args, timeoutMs);
-      }
-    }
-    return null;
-  };
+/** The tailscale CLI's path; null when it isn't installed. */
+async function findCli(env: NodeJS.ProcessEnv): Promise<string | null> {
+  for (const file of candidates(env)) {
+    if (await executable(file)) return file;
+  }
+  return null;
 }
 
-function candidates(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string[] {
+// Plugin workers don't get the launcher's PATH, so look in the usual places.
+function candidates(env: NodeJS.ProcessEnv): string[] {
   const override = env.BB_TAILSCALE_CLI?.trim();
   if (override) return [override];
-  switch (platform) {
+  switch (process.platform) {
     case "darwin":
       return [
         "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
@@ -74,9 +59,9 @@ function candidates(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string[]
   }
 }
 
-async function executable(file: string, platform: NodeJS.Platform): Promise<boolean> {
+async function executable(file: string): Promise<boolean> {
   try {
-    await access(file, platform === "win32" ? constants.F_OK : constants.X_OK);
+    await access(file, process.platform === "win32" ? constants.F_OK : constants.X_OK);
     return true;
   } catch {
     return false;

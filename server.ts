@@ -2,12 +2,32 @@
 // See docs/SPEC.md. This file wires the `bb tailnet` CLI and the lifecycle
 // events to the share rules in shares.ts.
 import { PluginCliError, cliCommand, defineCli, type BbPluginApi } from "@get-bb/plugin-sdk";
-import { createShares, type Share } from "./shares.js";
+import { z } from "zod";
+import { portSchema } from "./contract.js";
+import { createShares } from "./shares.js";
 
 const json = { type: "boolean", description: "Print JSON" } as const;
 
+const CONNECT_NOTICE =
+  "bb Connect is also enabled, so agents may get conflicting sharing instructions; disable it with `bb plugin disable connect` if you don't use getbb.app.";
+
 export default async function plugin(bb: BbPluginApi) {
   const shares = createShares(bb);
+
+  async function connectRunning(): Promise<boolean> {
+    try {
+      await bb.sdk.plugins.callRpc({
+        pluginId: "connect",
+        method: "status",
+        input: null,
+        outputSchema: z.unknown(),
+        signal: AbortSignal.timeout(5_000),
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
   bb.cli.register(
     defineCli({
@@ -21,8 +41,13 @@ export default async function plugin(bb: BbPluginApi) {
           positionals: [{ name: "port", description: "Local port the server listens on", required: true }],
           options: { json },
           async run({ positionals, options }, ctx) {
+            const port = parsePort(positionals.port);
             const hostId = await shares.hostOf(ctx.threadId);
-            const result = await shares.expose(hostId, parsePort(positionals.port), ctx.threadId ?? null);
+            const [shared, connect] = await Promise.all([
+              shares.expose(hostId, port, ctx.threadId ?? null),
+              connectRunning(),
+            ]);
+            const result = { ...shared, notices: connect ? [...shared.notices, CONNECT_NOTICE] : shared.notices };
             return output(options.json, result, [
               result.url,
               ...result.notices.map((notice) => `note: ${notice}`),
@@ -73,7 +98,7 @@ export default async function plugin(bb: BbPluginApi) {
   );
 
   const removeThreadShares = ({ thread }: { thread: { id: string } }) =>
-    shares.reconcile((share: Share) => share.threadId === thread.id);
+    shares.reconcile((share) => share.threadId === thread.id);
   bb.events.on("thread.archived", removeThreadShares);
   bb.events.on("thread.deleted", removeThreadShares);
   bb.events.on("experimental_host.deleted", ({ host }) =>
@@ -102,7 +127,7 @@ export default async function plugin(bb: BbPluginApi) {
 
 function parsePort(value: string): number {
   const port = Number(value);
-  if (!/^\d+$/.test(value) || port < 1 || port > 65535) {
+  if (!/^\d+$/.test(value) || !portSchema.safeParse(port).success) {
     throw new PluginCliError(`"${value}" isn't a port; give a number from 1 to 65535.`, { code: "usage" });
   }
   return port;

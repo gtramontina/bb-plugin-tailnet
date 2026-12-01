@@ -8,7 +8,6 @@ import { z } from "zod";
 import type { RunResult } from "./contract.js";
 
 export interface Machine {
-  hostId: string;
   name: string;
   tailscale(args: string[]): Promise<RunResult | null>;
 }
@@ -43,7 +42,7 @@ const serveSchema = z.object({
 /** Checks that Tailscale can share on this machine and returns its DNS name. */
 export async function dnsName(machine: Machine): Promise<string> {
   const { name } = machine;
-  const result = await run(machine, ["status", "--json"]);
+  const result = await run(machine, ["status", "--json", "--peers=false"]);
   if (result.exitCode !== 0 && result.stdout.trim() === "") {
     throw problem(`Tailscale isn't running on ${name} (${firstLine(result.stderr)}). Start it, then try again.`);
   }
